@@ -118,7 +118,7 @@ internal sealed class OllamaApiClient
       {"type":"function","function":{"name":"press_key","description":"按下常用按键。","parameters":{"type":"object","properties":{"key":{"type":"string"}},"required":["key"]}}},
       {"type":"function","function":{"name":"search_files","description":"在指定目录按通配符查找文件，只读。","parameters":{"type":"object","properties":{"folder":{"type":"string"},"pattern":{"type":"string"}},"required":["folder","pattern"]}}}
       ,
-      ,{"type":"function","function":{"name":"desktop_info","description":"获取桌面分辨率、鼠标位置和当前前台窗口。","parameters":{"type":"object","properties":{},"required":[]}}}
+      {"type":"function","function":{"name":"desktop_info","description":"获取桌面分辨率、鼠标位置和当前前台窗口。","parameters":{"type":"object","properties":{},"required":[]}}}
       ,{"type":"function","function":{"name":"move_mouse","description":"移动鼠标到屏幕坐标，不点击。","parameters":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"]}}}
       ,{"type":"function","function":{"name":"scroll_mouse","description":"在指定坐标滚动鼠标滚轮，delta 正数向上、负数向下。","parameters":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"delta":{"type":"integer"}},"required":["x","y","delta"]}}}
       ,{"type":"function","function":{"name":"drag_mouse","description":"从起点拖拽鼠标到终点。","parameters":{"type":"object","properties":{"from_x":{"type":"integer"},"from_y":{"type":"integer"},"to_x":{"type":"integer"},"to_y":{"type":"integer"},"button":{"type":"string","enum":["left","right"]}},"required":["from_x","from_y","to_x","to_y","button"]}}}
