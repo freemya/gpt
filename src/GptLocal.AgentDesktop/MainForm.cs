@@ -182,6 +182,7 @@ internal sealed class MainForm : Form
         StyleOutput(taskBox);
         grid.Controls.Add(taskBox, 0, 3);
         run.Dock = DockStyle.Fill;
+        run.Enabled = false;
         grid.Controls.Add(run, 0, 4);
         grid.Controls.Add(MakeLabel("执行结果", Muted, 9, true), 0, 5);
         StyleOutput(resultBox);
@@ -262,6 +263,13 @@ internal sealed class MainForm : Form
                 lastTaskId = taskId;
                 ShowPendingTask("●  已捕获新任务");
                 run.Enabled = true;
+            }
+            else if (queuedTasks.Count >= 100)
+            {
+                receivedTaskIds.Remove(taskId);
+                SetStatus("任务队列已满（最多 100 项），已拒绝新任务");
+                AppendLog("队列已满，拒绝任务：" + taskId);
+                return;
             }
             else
             {
@@ -345,6 +353,7 @@ internal sealed class MainForm : Form
     private void AppendLog(string message)
     {
         string line = $"[{DateTime.Now:HH:mm:ss}]  {message}";
+        if (logBox.TextLength > 100000) logBox.Text = logBox.Text[^75000..];
         logBox.AppendText((logBox.TextLength == 0 ? "" : Environment.NewLine) + line);
     }
 
