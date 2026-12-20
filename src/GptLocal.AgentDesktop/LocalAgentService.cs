@@ -20,6 +20,9 @@ internal sealed class LocalAgentService
     {
         EnsureDDrive();
         Directory.CreateDirectory(stateDir);
+        EnsureNoReparsePoints(RequiredDriveRoot, stateDir);
+        Directory.CreateDirectory(WebViewProfilePath);
+        EnsureNoReparsePoints(RequiredDriveRoot, WebViewProfilePath);
         string settingsPath = Path.Combine(stateDir, "settings.json");
         try
         {
@@ -36,7 +39,7 @@ internal sealed class LocalAgentService
         catch (DirectoryNotFoundException) { }
         catch (JsonException) { }
         Directory.CreateDirectory(Root);
-        EnsureNoReparsePoints(Root, Root);
+        EnsureNoReparsePoints(RequiredDriveRoot, Root);
     }
 
     private static void EnsureDDrive()
@@ -66,7 +69,7 @@ internal sealed class LocalAgentService
     {
         string validated = ValidateDPath(path);
         Directory.CreateDirectory(validated);
-        EnsureNoReparsePoints(validated, validated);
+        EnsureNoReparsePoints(RequiredDriveRoot, validated);
         Root = validated;
         Save();
     }
@@ -75,6 +78,7 @@ internal sealed class LocalAgentService
     {
         EnsureDDrive();
         Directory.CreateDirectory(stateDir);
+        EnsureNoReparsePoints(RequiredDriveRoot, stateDir);
         string tmp = Path.Combine(stateDir, "settings.json.tmp");
         File.WriteAllText(tmp, JsonSerializer.Serialize(new { root = Root, chunk_bytes = chunk }), new UTF8Encoding(false));
         string target = Path.Combine(stateDir, "settings.json");
@@ -104,7 +108,7 @@ write_file: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UUID""
             !full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("路径越过已授权工作目录。");
 
-        EnsureNoReparsePoints(Root, full);
+        EnsureNoReparsePoints(RequiredDriveRoot, full);
         return full;
     }
 
@@ -199,10 +203,12 @@ write_file: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UUID""
             string parent = Path.GetDirectoryName(file)!;
             Directory.CreateDirectory(parent);
             EnsureNoReparsePoints(Root, file);
+            bool backupCreated = false;
             if (File.Exists(file))
             {
                 string backup = file + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
                 File.Copy(file, backup, false);
+                backupCreated = true;
             }
 
             string temporary = file + ".tmp-" + Guid.NewGuid().ToString("N");
@@ -218,7 +224,7 @@ write_file: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UUID""
             }
 
             string hash = Convert.ToHexString(SHA256.HashData(bytes));
-            return JsonSerializer.Serialize(new { ok = true, path = relativePath, bytes_written = bytes.Length, sha256 = hash, backup_created = overwrite });
+            return JsonSerializer.Serialize(new { ok = true, path = relativePath, bytes_written = bytes.Length, sha256 = hash, backup_created = backupCreated });
         }
 
         return JsonSerializer.Serialize(new { ok = false, code = "UNSUPPORTED_TASK", message = "不支持的任务类型：" + type });
