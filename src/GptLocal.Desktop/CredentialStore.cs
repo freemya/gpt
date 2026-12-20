@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace GptLocal.Desktop;
 
@@ -49,7 +50,8 @@ internal static class CredentialStore
         }
         finally
         {
-            Marshal.ZeroFreeGlobalAllocUnicode(blob);
+            CryptographicOperations.ZeroMemory(bytes);
+            Marshal.FreeHGlobal(blob);
         }
     }
 
