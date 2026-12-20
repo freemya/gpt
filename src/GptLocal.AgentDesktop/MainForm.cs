@@ -18,6 +18,7 @@ internal sealed class MainForm : Form
     private readonly LocalAgentService agent = new();
     private readonly TextBox taskBox = MakeOutputBox();
     private readonly TextBox resultBox = MakeOutputBox();
+    private readonly TextBox logBox = MakeOutputBox();
     private readonly Label status = MakeLabel("正在初始化 ChatGPT 网页…", Muted);
     private readonly Label rootLabel = MakeLabel("", Accent);
     private readonly Label taskState = MakeLabel("等待任务", Muted);
@@ -30,14 +31,15 @@ internal sealed class MainForm : Form
     private readonly TableLayoutPanel shell = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 1, RowCount = 2 };
     private readonly TableLayoutPanel body = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 3, RowCount = 1 };
     private readonly ListBox projectList = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = PanelBg, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 9), IntegralHeight = false };
-    private readonly string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GPTLocalAgent", "WebView2");
+    private readonly string profile = LocalAgentService.WebViewProfilePath;
 
     private JsonObject? pending;
     private string? lastResult;
     private bool consoleVisible = true;
+    private readonly HashSet<string> receivedTaskIds = new(StringComparer.Ordinal);
 
     private const string AssistantLauncher = @"(()=>{const id='gpt-local-agent-launcher';const install=()=>{if(!document.body||document.getElementById(id))return;const b=document.createElement('button');b.id=id;b.type='button';b.textContent='✦ 本地助手';b.title='显示或隐藏本地执行控制台（Ctrl+Shift+Space）';b.style.cssText='position:fixed;right:22px;bottom:22px;z-index:2147483647;border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:11px 16px;background:linear-gradient(135deg,#343541,#202123);color:#fff;font:600 13px Segoe UI,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.32);cursor:pointer';b.onclick=()=>window.chrome.webview.postMessage({kind:'toggle-assistant'});document.body.appendChild(b);};install();new MutationObserver(install).observe(document.documentElement,{childList:true,subtree:true});})();";
-    private const string Observer = @"(()=>{if(window.__gptAgentObserver)return;window.__gptAgentObserver=true;const seen=new Set();const selector='pre code[class*=""language-local-agent-task""],code[class*=""language-local-agent-task""],pre[class*=""language-local-agent-task""]';let queued=false;const scan=()=>{queued=false;document.querySelectorAll(selector).forEach(el=>{const raw=(el.innerText||el.textContent||'').trim();if(!raw||seen.has(raw))return;try{const task=JSON.parse(raw);if(task&&typeof task.type==='string'){seen.add(raw);window.chrome.webview.postMessage({kind:'local-agent-task',task});}}catch{}});};const schedule=()=>{if(queued)return;queued=true;queueMicrotask(scan);};new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class']});schedule();})();";
+    private const string Observer = @"(()=>{if(window.__gptAgentObserver)return;window.__gptAgentObserver=true;const seen=new Set();let queued=false;const scan=()=>{queued=false;document.querySelectorAll('pre code').forEach(el=>{const raw=(el.innerText||el.textContent||'').trim();if(!raw||seen.has(raw))return;const marked=(el.className+' '+(el.parentElement?.className||'')).includes('local-agent-task');if(!marked&&!raw.includes('""protocol"":""gpt-local-agent""'))return;try{const task=JSON.parse(raw);if(task&&task.protocol==='gpt-local-agent'&&task.version===1&&typeof task.task_id==='string'&&typeof task.type==='string'){seen.add(raw);window.chrome.webview.postMessage({kind:'local-agent-task',task});}}catch{}});};const schedule=()=>{if(queued)return;queued=true;queueMicrotask(scan);};new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class']});schedule();})();";
 
     public MainForm()
     {
@@ -50,8 +52,6 @@ internal sealed class MainForm : Form
         Font = new Font("Segoe UI", 9F);
         KeyPreview = true;
 
-        BuildHeader();
-        BuildSidebar();
         BuildConsole();
 
         shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
@@ -93,12 +93,6 @@ internal sealed class MainForm : Form
             if (e.Control && e.Shift && e.KeyCode == Keys.Space) { ToggleConsole(); e.Handled = true; }
         };
         Shown += async (_, _) => await InitWeb();
-    }
-
-    private void BuildHeader()
-    {
-        // The shell header is built separately; this method intentionally keeps
-        // all visual styling centralized and avoids altering the native ChatGPT page.
     }
 
     private Control BuildTopBar()
@@ -157,17 +151,19 @@ internal sealed class MainForm : Form
 
     private void BuildConsole()
     {
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10, BackColor = PanelBg };
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 32));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 68));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 12, BackColor = PanelBg };
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 27));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         grid.Controls.Add(MakeLabel("EXECUTION CONSOLE", Color.White, 10, true), 0, 0);
         grid.Controls.Add(MakeLabel("当前任务", Muted, 9, true), 0, 1);
         taskState.Text = "等待 ChatGPT 下发任务";
@@ -176,14 +172,17 @@ internal sealed class MainForm : Form
         grid.Controls.Add(taskBox, 0, 3);
         run.Dock = DockStyle.Fill;
         grid.Controls.Add(run, 0, 4);
-        grid.Controls.Add(MakeLabel("执行输出  /  RESULT", Muted, 9, true), 0, 5);
+        grid.Controls.Add(MakeLabel("执行结果", Muted, 9, true), 0, 5);
         StyleOutput(resultBox);
         grid.Controls.Add(resultBox, 0, 6);
         sendBack.Dock = DockStyle.Fill;
         sendBack.Enabled = false;
         grid.Controls.Add(sendBack, 0, 7);
-        grid.Controls.Add(status, 0, 8);
-        grid.Controls.Add(MakeLabel("Ctrl + Shift + Space  ·  显示/隐藏控制台", Muted, 8), 0, 9);
+        grid.Controls.Add(MakeLabel("运行日志", Muted, 9, true), 0, 8);
+        StyleOutput(logBox);
+        grid.Controls.Add(logBox, 0, 9);
+        grid.Controls.Add(status, 0, 10);
+        grid.Controls.Add(MakeLabel("Ctrl + Shift + Space  ·  显示/隐藏控制台", Muted, 8), 0, 11);
         consolePanel.Controls.Add(grid);
     }
 
@@ -232,6 +231,19 @@ internal sealed class MainForm : Form
             var m = JsonNode.Parse(e.WebMessageAsJson) as JsonObject;
             if (m?["kind"]?.GetValue<string>() == "toggle-assistant") { ToggleConsole(); return; }
             if (m?["kind"]?.GetValue<string>() != "local-agent-task" || m["task"] is not JsonObject t) return;
+            if (t["protocol"]?.GetValue<string>() != "gpt-local-agent" || t["version"]?.GetValue<int>() != 1)
+            {
+                SetStatus("任务协议不匹配：需要 gpt-local-agent v1");
+                AppendLog("拒绝协议不匹配的任务");
+                return;
+            }
+            string taskId = t["task_id"]?.GetValue<string>() ?? "";
+            if (!Guid.TryParse(taskId, out _) || !receivedTaskIds.Add(taskId))
+            {
+                SetStatus("任务编号无效或重复，已拒绝");
+                AppendLog("拒绝无效/重复任务编号：" + taskId);
+                return;
+            }
             pending = (JsonObject)t.DeepClone();
             taskBox.Text = pending.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
             taskState.Text = "●  已捕获新任务";
@@ -239,7 +251,7 @@ internal sealed class MainForm : Form
             run.Enabled = true;
             sendBack.Enabled = false;
             if (!consoleVisible) ToggleConsole();
-            AppendLog("捕获任务：" + (pending["type"]?.GetValue<string>() ?? "unknown"));
+            AppendLog("捕获任务 " + taskId + "：" + (pending["type"]?.GetValue<string>() ?? "unknown"));
             SetStatus("已捕获 ChatGPT 本地任务");
         }
         catch (Exception ex) { SetStatus("任务解析失败：" + ex.Message); }
@@ -289,7 +301,7 @@ internal sealed class MainForm : Form
     private void AppendLog(string message)
     {
         string line = $"[{DateTime.Now:HH:mm:ss}]  {message}";
-        resultBox.AppendText((resultBox.TextLength == 0 ? "" : Environment.NewLine) + line);
+        logBox.AppendText((logBox.TextLength == 0 ? "" : Environment.NewLine) + line);
     }
 
     private void SetStatus(string message) => status.Text = message;
