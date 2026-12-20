@@ -19,6 +19,8 @@ internal sealed class MainForm : Form
     private readonly TextBox taskBox = MakeOutputBox();
     private readonly TextBox resultBox = MakeOutputBox();
     private readonly TextBox logBox = MakeOutputBox();
+    private readonly PersistentLog persistentLog = new();
+    private readonly Button openLogs = MakeButton("打开日志目录");
     private readonly Label status = MakeLabel("正在初始化 ChatGPT 网页…", Muted);
     private readonly Label rootLabel = MakeLabel("", Accent);
     private readonly Label taskState = MakeLabel("等待任务", Muted);
@@ -56,6 +58,8 @@ internal sealed class MainForm : Form
         KeyPreview = true;
 
         BuildConsole();
+        logBox.Text = persistentLog.ReadRecentLines(250);
+        AppendLog("程序启动；日志目录：" + persistentLog.DirectoryPath);
 
         shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -99,6 +103,12 @@ internal sealed class MainForm : Form
         };
         run.Click += async (_, _) => await ExecutePending();
         sendBack.Click += async (_, _) => await ReturnResult(false);
+        openLogs.Click += (_, _) =>
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = persistentLog.DirectoryPath, UseShellExecute = true }); }
+            catch (Exception ex) { SetStatus("无法打开日志目录：" + ex.Message); }
+        };
+        FormClosed += (_, _) => persistentLog.Dispose();
         KeyDown += (_, e) =>
         {
             if (e.Control && e.Shift && e.KeyCode == Keys.Space) { ToggleConsole(); e.Handled = true; }
@@ -162,7 +172,7 @@ internal sealed class MainForm : Form
 
     private void BuildConsole()
     {
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 12, BackColor = PanelBg };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 13, BackColor = PanelBg };
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
@@ -174,6 +184,7 @@ internal sealed class MainForm : Form
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         grid.Controls.Add(MakeLabel("EXECUTION CONSOLE", Color.White, 10, true), 0, 0);
         grid.Controls.Add(MakeLabel("当前任务", Muted, 9, true), 0, 1);
@@ -194,7 +205,9 @@ internal sealed class MainForm : Form
         StyleOutput(logBox);
         grid.Controls.Add(logBox, 0, 9);
         grid.Controls.Add(status, 0, 10);
-        grid.Controls.Add(MakeLabel("Ctrl + Shift + Space  ·  显示/隐藏控制台", Muted, 8), 0, 11);
+        openLogs.Dock = DockStyle.Fill;
+        grid.Controls.Add(openLogs, 0, 11);
+        grid.Controls.Add(MakeLabel("Ctrl + Shift + Space  ·  显示/隐藏控制台", Muted, 8), 0, 12);
         consolePanel.Controls.Add(grid);
     }
 
@@ -352,9 +365,24 @@ internal sealed class MainForm : Form
 
     private void AppendLog(string message)
     {
-        string line = $"[{DateTime.Now:HH:mm:ss}]  {message}";
+        try
+        {
+            persistentLog.Append(message, IsCriticalLog(message));
+        }
+        catch (Exception ex)
+        {
+            status.Text = "日志写入失败！请检查 D 盘空间/权限：" + ex.Message;
+        }
+
+        string line = $"[{DateTime.Now:HH:mm:ss.fff}]  {message}";
         if (logBox.TextLength > 100000) logBox.Text = logBox.Text[^75000..];
         logBox.AppendText((logBox.TextLength == 0 ? "" : Environment.NewLine) + line);
+    }
+
+    private static bool IsCriticalLog(string message)
+    {
+        string[] critical = { "程序启动", "接收任务", "开始执行", "执行完成", "执行失败", "写入", "覆盖", "备份", "暂停", "继续", "停止", "急停", "拒绝", "日志写入失败", "工作目录已切换", "结果已回传" };
+        return critical.Any(k => message.Contains(k, StringComparison.OrdinalIgnoreCase));
     }
 
     private void SetStatus(string message) => status.Text = message;
