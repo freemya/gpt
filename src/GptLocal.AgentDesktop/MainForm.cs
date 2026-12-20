@@ -1,0 +1,63 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+namespace GptLocal.AgentDesktop;
+internal sealed class MainForm:Form
+{
+    private readonly WebView2 web=new(){Dock=DockStyle.Fill};
+    private readonly LocalAgentService agent=new();
+    private readonly TextBox taskBox=new(){Multiline=true,Dock=DockStyle.Fill,ReadOnly=true,ScrollBars=ScrollBars.Both,Font=new Font("Consolas",9)};
+    private readonly TextBox resultBox=new(){Multiline=true,Dock=DockStyle.Fill,ReadOnly=true,ScrollBars=ScrollBars.Both,Font=new Font("Consolas",9)};
+    private readonly Label status=new(){AutoSize=true,Text="正在初始化 ChatGPT 网页…"};
+    private readonly Label rootLabel=new(){AutoSize=true};
+    private readonly Button run=new(){Text="执行本地任务",Width=120,Height=34,Enabled=false};
+    private readonly Button copy=new(){Text="复制助手协议",Width=110,Height=32};
+    private readonly Button choose=new(){Text="工作目录…",Width=100,Height=32};
+    private readonly Button sendBack=new(){Text="回传结果到 ChatGPT",Dock=DockStyle.Fill,Enabled=false};
+    private readonly CheckBox autoSend=new(){Text="回传后自动发送",AutoSize=true};
+    private JsonObject? pending;
+    private string? lastResult;
+    private readonly string profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GPTLocalAgent","WebView2");
+    private const string Observer=@"(()=>{if(window.__gptAgentObserver)return;window.__gptAgentObserver=true;const seen=new Set();const scan=()=>document.querySelectorAll('pre code.language-local-agent-task,code.language-local-agent-task').forEach(el=>{const raw=(el.innerText||el.textContent||'').trim();if(!raw||seen.has(raw))return;seen.add(raw);try{const task=JSON.parse(raw);if(task&&typeof task.type==='string')window.chrome.webview.postMessage({kind:'local-agent-task',task});}catch{}});new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});scan();})();";
+    public MainForm()
+    {
+        Text="GPT 本地电脑助手 · ChatGPT 网页协作版";MinimumSize=new Size(1120,720);Size=new Size(1500,920);StartPosition=FormStartPosition.CenterScreen;BackColor=Color.FromArgb(20,24,32);ForeColor=Color.Gainsboro;
+        var header=new Panel{Dock=DockStyle.Top,Height=58,BackColor=Color.FromArgb(29,35,46)};
+        var brand=new Label{Text="GPT  LOCAL AGENT",Font=new Font("Segoe UI Semibold",13),AutoSize=true,ForeColor=Color.White,Location=new Point(16,17)};
+        status.Location=new Point(250,20);rootLabel.Text="目录："+agent.Root;rootLabel.Location=new Point(680,20);rootLabel.ForeColor=Color.LightSkyBlue;header.Controls.AddRange([brand,status,rootLabel]);
+        var side=new Panel{Dock=DockStyle.Right,Width=390,Padding=new Padding(10),BackColor=Color.FromArgb(27,32,42)};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=8};
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,30));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,40));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,24));layout.RowStyles.Add(new RowStyle(SizeType.Percent,38));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,38));layout.RowStyles.Add(new RowStyle(SizeType.Percent,62));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,36));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,24));
+        layout.Controls.Add(new Label{Text="本地小助手",Dock=DockStyle.Fill,Font=new Font("Microsoft YaHei UI",12,FontStyle.Bold)},0,0);
+        var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false};buttons.Controls.Add(copy);buttons.Controls.Add(choose);layout.Controls.Add(buttons,0,1);
+        layout.Controls.Add(new Label{Text="自动捕获的任务",Dock=DockStyle.Fill,ForeColor=Color.LightSkyBlue},0,2);layout.Controls.Add(taskBox,0,3);layout.Controls.Add(run,0,4);layout.Controls.Add(resultBox,0,5);layout.Controls.Add(sendBack,0,6);layout.Controls.Add(autoSend,0,7);side.Controls.Add(layout);
+        var split=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Vertical,SplitterDistance=1030,Panel1MinSize=600,Panel2MinSize=350};split.Panel1.Controls.Add(web);split.Panel2.Controls.Add(side);Controls.Add(split);Controls.Add(header);
+        copy.Click+=(_,_)=>{Clipboard.SetText(agent.Protocol);status.Text="协议已复制，请粘贴到 ChatGPT 对话";};
+        choose.Click+=(_,_)=>{using var d=new FolderBrowserDialog{SelectedPath=agent.Root,Description="选择小助手允许访问的根目录"};if(d.ShowDialog(this)==DialogResult.OK){agent.SetRoot(d.SelectedPath);rootLabel.Text="目录："+agent.Root;status.Text="工作目录已更新";}};
+        run.Click+=async(_,_)=>await ExecutePending();sendBack.Click+=async(_,_)=>await ReturnResult(autoSend.Checked);Shown+=async(_,_)=>await InitWeb();
+    }
+    private async Task InitWeb()
+    {
+        try{Directory.CreateDirectory(profile);var env=await CoreWebView2Environment.CreateAsync(null,profile);await web.EnsureCoreWebView2Async(env);web.CoreWebView2.Settings.AreDevToolsEnabled=false;web.CoreWebView2.WebMessageReceived+=OnMessage;web.CoreWebView2.NavigationCompleted+=async(_,e)=>{if(e.IsSuccess){await web.CoreWebView2.ExecuteScriptAsync(Observer);status.Text="ChatGPT 已打开。请登录并复制助手协议";}else status.Text="网页加载失败："+e.WebErrorStatus;};web.Source=new Uri("https://chatgpt.com/");}
+        catch(Exception ex){status.Text="WebView2 初始化失败："+ex.Message;MessageBox.Show(this,"需要 Microsoft Edge WebView2 Runtime。\n"+ex.Message,"初始化失败",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+    }
+    private void OnMessage(object? sender,CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try{var m=JsonNode.Parse(e.WebMessageAsJson) as JsonObject;if(m?["kind"]?.GetValue<string>()!="local-agent-task"||m["task"] is not JsonObject t)return;pending=(JsonObject)t.DeepClone();taskBox.Text=pending.ToJsonString(new JsonSerializerOptions{WriteIndented=true});run.Enabled=true;status.Text="已捕获 ChatGPT 本地任务";}catch(Exception ex){status.Text="任务解析失败："+ex.Message;}
+    }
+    private async Task ExecutePending()
+    {
+        if(pending is null)return;run.Enabled=false;
+        try{lastResult=await agent.RunAsync(pending,msg=>MessageBox.Show(this,msg,"本地操作确认",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes,CancellationToken.None);resultBox.Text=lastResult;Clipboard.SetText(lastResult);sendBack.Enabled=true;pending=null;taskBox.Clear();status.Text="执行完成，结果可回传 ChatGPT";}
+        catch(Exception ex){resultBox.Text=ex.ToString();status.Text="执行失败";}
+        finally{run.Enabled=pending is not null;}
+    }
+    private async Task ReturnResult(bool send)
+    {
+        if(string.IsNullOrWhiteSpace(lastResult)||web.CoreWebView2 is null)return;
+        string payload="本地小助手执行结果（真实返回信息）：\n"+lastResult;string json=JsonSerializer.Serialize(payload);
+        string script=@"(()=>{const text="+json+@";const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);if(!ed)return 'NO_EDITOR';ed.focus();if(ed.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ed,text);ed.dispatchEvent(new Event('input',{bubbles:true}));}else{document.execCommand('insertText',false,text);ed.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}if("+ (send?"true":"false") + @"){setTimeout(()=>{const b=Array.from(document.querySelectorAll('button')).find(x=>x.getClientRects().length&&(x.getAttribute('data-testid')==='send-button'||/send message|发送消息/i.test(x.getAttribute('aria-label')||'')));if(b&&!b.disabled)b.click();},300);}return 'OK';})();";
+        string outcome=await web.CoreWebView2.ExecuteScriptAsync(script);if(outcome.Contains("NO_EDITOR")){Clipboard.SetText(payload);status.Text="找不到输入框，结果已复制，请手动粘贴";}else status.Text=send?"结果已填入并尝试发送":"结果已填入输入框，请检查后发送";
+    }
+}
