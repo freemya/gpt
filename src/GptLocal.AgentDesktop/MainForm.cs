@@ -35,6 +35,7 @@ internal sealed class MainForm : Form
 
     private JsonObject? pending;
     private string? lastResult;
+    private string? lastTaskId;
     private bool consoleVisible = true;
     private readonly HashSet<string> receivedTaskIds = new(StringComparer.Ordinal);
 
@@ -245,6 +246,7 @@ internal sealed class MainForm : Form
                 return;
             }
             pending = (JsonObject)t.DeepClone();
+            lastTaskId = taskId;
             taskBox.Text = pending.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
             taskState.Text = "●  已捕获新任务";
             taskState.ForeColor = Color.FromArgb(116, 205, 157);
