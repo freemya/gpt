@@ -212,7 +212,6 @@ internal sealed class MainForm : Form
     {
         try
         {
-            Directory.CreateDirectory(profile);
             var env = await CoreWebView2Environment.CreateAsync(null, profile);
             await web.EnsureCoreWebView2Async(env);
             web.CoreWebView2.Settings.AreDevToolsEnabled = false;
