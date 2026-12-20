@@ -117,6 +117,18 @@ internal sealed class OllamaApiClient
       {"type":"function","function":{"name":"type_text","description":"向当前前台窗口输入普通文本。","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}},
       {"type":"function","function":{"name":"press_key","description":"按下常用按键。","parameters":{"type":"object","properties":{"key":{"type":"string"}},"required":["key"]}}},
       {"type":"function","function":{"name":"search_files","description":"在指定目录按通配符查找文件，只读。","parameters":{"type":"object","properties":{"folder":{"type":"string"},"pattern":{"type":"string"}},"required":["folder","pattern"]}}}
+      ,
+      ,{"type":"function","function":{"name":"desktop_info","description":"获取桌面分辨率、鼠标位置和当前前台窗口。","parameters":{"type":"object","properties":{},"required":[]}}}
+      ,{"type":"function","function":{"name":"move_mouse","description":"移动鼠标到屏幕坐标，不点击。","parameters":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"]}}}
+      ,{"type":"function","function":{"name":"scroll_mouse","description":"在指定坐标滚动鼠标滚轮，delta 正数向上、负数向下。","parameters":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"delta":{"type":"integer"}},"required":["x","y","delta"]}}}
+      ,{"type":"function","function":{"name":"drag_mouse","description":"从起点拖拽鼠标到终点。","parameters":{"type":"object","properties":{"from_x":{"type":"integer"},"from_y":{"type":"integer"},"to_x":{"type":"integer"},"to_y":{"type":"integer"},"button":{"type":"string","enum":["left","right"]}},"required":["from_x","from_y","to_x","to_y","button"]}}}
+      ,{"type":"function","function":{"name":"press_key_combo","description":"发送组合快捷键，例如 CTRL+SHIFT+ESC、ALT+TAB、CTRL+S。","parameters":{"type":"object","properties":{"combo":{"type":"string"}},"required":["combo"]}}}
+      ,{"type":"function","function":{"name":"list_directory","description":"列出指定目录内容，最多返回 300 项。","parameters":{"type":"object","properties":{"path":{"type":"string"},"recursive":{"type":"boolean"}},"required":["path","recursive"]}}}
+      ,{"type":"function","function":{"name":"read_text_file","description":"读取不超过 1 MB 的 UTF-8 文本文件。","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
+      ,{"type":"function","function":{"name":"create_directory","description":"创建目录；目录已存在时不报错。","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
+      ,{"type":"function","function":{"name":"write_text_file","description":"创建或更新 UTF-8 文本文件；覆盖现有文件时自动生成 .bak 备份。","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"},"overwrite":{"type":"boolean"}},"required":["path","content","overwrite"]}}}
+      ,{"type":"function","function":{"name":"copy_file","description":"复制单个文件；覆盖目标时自动备份目标文件。","parameters":{"type":"object","properties":{"source":{"type":"string"},"destination":{"type":"string"},"overwrite":{"type":"boolean"}},"required":["source","destination","overwrite"]}}}
+      ,{"type":"function","function":{"name":"move_file","description":"移动或重命名单个文件；覆盖目标时自动备份目标文件。","parameters":{"type":"object","properties":{"source":{"type":"string"},"destination":{"type":"string"},"overwrite":{"type":"boolean"}},"required":["source","destination","overwrite"]}}}
     ]
     """) as JsonArray ?? new JsonArray();
 

@@ -234,6 +234,37 @@ public sealed class MainForm : Form
                 var folder = S("folder"); var pattern = S("pattern");
                 return JsonValue.Create(WindowsControl.SearchFiles(folder, pattern))!;
             }
+            case "desktop_info": return JsonValue.Create(DesktopAutomationTools.DesktopInfo())!;
+            case "move_mouse": return JsonValue.Create(DesktopAutomationTools.MoveMouse(I("x"), I("y")))!;
+            case "scroll_mouse": return JsonValue.Create(DesktopAutomationTools.Scroll(I("x"), I("y"), I("delta")))!;
+            case "drag_mouse": return JsonValue.Create(DesktopAutomationTools.Drag(I("from_x"), I("from_y"), I("to_x"), I("to_y"), S("button")))!;
+            case "press_key_combo": return JsonValue.Create(DesktopAutomationTools.PressKeyCombo(S("combo")))!;
+            case "list_directory": return JsonValue.Create(DesktopAutomationTools.ListDirectory(S("path"), args["recursive"]?.GetValue<bool>() ?? false))!;
+            case "read_text_file": return JsonValue.Create(DesktopAutomationTools.ReadTextFile(S("path")))!;
+            case "create_directory":
+            {
+                var path = S("path");
+                if (!Confirm($"允许创建目录吗？{Environment.NewLine}{path}")) return JsonValue.Create("用户拒绝了操作。")!;
+                return JsonValue.Create(DesktopAutomationTools.CreateDirectory(path))!;
+            }
+            case "write_text_file":
+            {
+                var path = S("path"); var overwrite = args["overwrite"]?.GetValue<bool>() ?? false;
+                if (!Confirm($"允许写入文件吗？{Environment.NewLine}{path}{(overwrite ? Environment.NewLine + "如文件存在，将先创建 .bak 备份。" : "")}")) return JsonValue.Create("用户拒绝了操作。")!;
+                return JsonValue.Create(DesktopAutomationTools.WriteTextFile(path, S("content"), overwrite))!;
+            }
+            case "copy_file":
+            {
+                var source = S("source"); var destination = S("destination"); var overwrite = args["overwrite"]?.GetValue<bool>() ?? false;
+                if (!Confirm($"允许复制文件吗？{Environment.NewLine}{source}{Environment.NewLine}→ {destination}")) return JsonValue.Create("用户拒绝了操作。")!;
+                return JsonValue.Create(DesktopAutomationTools.CopyFile(source, destination, overwrite))!;
+            }
+            case "move_file":
+            {
+                var source = S("source"); var destination = S("destination"); var overwrite = args["overwrite"]?.GetValue<bool>() ?? false;
+                if (!Confirm($"允许移动/重命名文件吗？{Environment.NewLine}{source}{Environment.NewLine}→ {destination}")) return JsonValue.Create("用户拒绝了操作。")!;
+                return JsonValue.Create(DesktopAutomationTools.MoveFile(source, destination, overwrite))!;
+            }
             default: return JsonValue.Create("未知工具：" + name)!;
         }
     }
