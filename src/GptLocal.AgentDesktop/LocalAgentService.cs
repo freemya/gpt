@@ -53,9 +53,13 @@ internal sealed class LocalAgentService
         string full = Path.GetFullPath(path);
         if (!full.StartsWith(RequiredDriveRoot, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("安全策略：本地助手只允许访问 D 盘路径。");
-        if (full.StartsWith(@"D:\GPTLocalAgentData", StringComparison.OrdinalIgnoreCase))
+        string privateDataRoot = @"D:\GPTLocalAgentData";
+        if (full.Equals(privateDataRoot, StringComparison.OrdinalIgnoreCase) ||
+            full.StartsWith(privateDataRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("不能把程序自身数据目录设为工作目录。");
-        return full.TrimEnd(Path.DirectorySeparatorChar) is "" ? RequiredDriveRoot : full;
+        return full.Equals(RequiredDriveRoot, StringComparison.OrdinalIgnoreCase)
+            ? RequiredDriveRoot
+            : full.TrimEnd(Path.DirectorySeparatorChar);
     }
 
     public void SetRoot(string path)
