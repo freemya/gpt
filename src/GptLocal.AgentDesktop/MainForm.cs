@@ -39,8 +39,11 @@ internal sealed class MainForm : Form
     };
     private readonly SplitContainer split = new()
     {
+        // Do not set panel minimum sizes here: WinForms creates this control
+        // before the form has its final width, which can make SplitterDistance
+        // invalid and crash the application during startup.
         Dock = DockStyle.Fill, Orientation = Orientation.Vertical,
-        Panel1MinSize = 600, Panel2MinSize = 350, SplitterWidth = 5
+        SplitterWidth = 5
     };
 
     private JsonObject? pending;
@@ -149,7 +152,13 @@ internal sealed class MainForm : Form
         };
         run.Click += async (_, _) => await ExecutePending();
         sendBack.Click += async (_, _) => await ReturnResult(autoSend.Checked);
-        Shown += async (_, _) => await InitWeb();
+        Shown += async (_, _) =>
+        {
+            // Apply constraints only after the form has its real, laid-out size.
+            split.Panel1MinSize = 600;
+            split.Panel2MinSize = 350;
+            await InitWeb();
+        };
     }
 
     private void ToggleAssistant()
@@ -159,7 +168,11 @@ internal sealed class MainForm : Form
         assistantToggle.Text = assistantVisible ? "收起本地助手" : "打开本地助手";
         if (assistantVisible)
         {
-            split.SplitterDistance = Math.Max(600, split.ClientSize.Width - 410);
+            int maxDistance = split.ClientSize.Width
+                - split.Panel2MinSize - split.SplitterWidth;
+            int desiredDistance = split.ClientSize.Width - 410;
+            split.SplitterDistance = Math.Clamp(
+                desiredDistance, split.Panel1MinSize, maxDistance);
             status.Text = pending is null ? "本地助手已展开" : "已捕获待处理任务";
         }
         else
