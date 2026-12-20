@@ -27,7 +27,7 @@ internal sealed class MainForm : Form
     private readonly Button sendBack = MakeButton("回传到 ChatGPT");
     private readonly Button toggleConsole = MakeButton("隐藏控制台");
     private readonly Panel consolePanel = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(14) };
-    private readonly TableLayoutPanel shell = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 3, RowCount = 2 };
+    private readonly TableLayoutPanel shell = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 1, RowCount = 2 };
     private readonly TableLayoutPanel body = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 3, RowCount = 1 };
     private readonly ListBox projectList = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = PanelBg, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 9), IntegralHeight = false };
     private readonly string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GPTLocalAgent", "WebView2");
@@ -58,7 +58,6 @@ internal sealed class MainForm : Form
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.Controls.Add(BuildTopBar(), 0, 0);
-        shell.SetColumnSpan(shell.GetControlFromPosition(0, 0)!, 1);
         shell.Controls.Add(body, 0, 1);
         Controls.Add(shell);
 
