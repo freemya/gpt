@@ -65,7 +65,7 @@ internal static class CredentialStore
         {
             var item = Marshal.PtrToStructure<NativeCredential>(pointer);
             if (item.CredentialBlob == 0 || item.CredentialBlobSize == 0) return null;
-            var bytes = new byte[item.CredentialBlobSize];
+            var bytes = new byte[checked((int)item.CredentialBlobSize)];
             Marshal.Copy(item.CredentialBlob, bytes, 0, bytes.Length);
             return System.Text.Encoding.Unicode.GetString(bytes).TrimEnd('\0');
         }
