@@ -190,7 +190,8 @@ list_processes: 列出当前进程名称和 PID。
             if (type == "press_key_combo")
             {
                 string keys = task["keys"]?.GetValue<string>() ?? "";
-                return JsonSerializer.Serialize(new { ok = !string.IsNullOrWhiteSpace(keys), result = GptLocal.Desktop.DesktopAutomationTools.PressKeyCombo(keys) });
+                string result = GptLocal.Desktop.DesktopAutomationTools.PressKeyCombo(keys);
+                return JsonSerializer.Serialize(new { ok = result.StartsWith("已发送快捷键：", StringComparison.Ordinal), result, target_window = title, keys });
             }
 
             int x = task["x"]?.GetValue<int>() ?? -1;
@@ -213,7 +214,8 @@ list_processes: 列出当前进程名称和 PID。
         {
             int x = task["x"]?.GetValue<int>() ?? -1;
             int y = task["y"]?.GetValue<int>() ?? -1;
-            return JsonSerializer.Serialize(new { ok = true, result = GptLocal.Desktop.DesktopAutomationTools.MoveMouse(x, y) });
+            string result = GptLocal.Desktop.DesktopAutomationTools.MoveMouse(x, y);
+            return JsonSerializer.Serialize(new { ok = result.StartsWith("鼠标已移动到", StringComparison.Ordinal), result, x, y });
         }
 
         if (type == "scroll")
