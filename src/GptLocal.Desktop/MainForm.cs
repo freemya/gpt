@@ -115,7 +115,7 @@ public sealed class MainForm : Form
         {
             var client = new ResponsesApiClient(_http, apiKey, _model.Text.Trim());
             var result = await client.RunTurnAsync(prompt, _previousResponseId, ExecuteToolAsync,
-                text => BeginInvoke(() => AddLine("电脑", text)), _requestCts.Token);
+                text => BeginInvoke(new Action(() => AddLine("电脑", text))), _requestCts.Token);
             _previousResponseId = result.ResponseId;
             AddLine("GPT", result.Answer);
             _status.Text = "已连接";
