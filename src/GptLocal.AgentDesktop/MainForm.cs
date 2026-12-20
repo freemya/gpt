@@ -36,6 +36,8 @@ internal sealed class MainForm : Form
     private JsonObject? pending;
     private string? lastResult;
     private string? lastTaskId;
+    private string? lastResultTaskId;
+    private readonly Queue<JsonObject> queuedTasks = new();
     private bool consoleVisible = true;
     private readonly HashSet<string> receivedTaskIds = new(StringComparer.Ordinal);
 
@@ -253,16 +255,23 @@ internal sealed class MainForm : Form
                 AppendLog("拒绝无效/重复任务编号：" + taskId);
                 return;
             }
-            pending = (JsonObject)t.DeepClone();
-            lastTaskId = taskId;
-            taskBox.Text = pending.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-            taskState.Text = "●  已捕获新任务";
-            taskState.ForeColor = Color.FromArgb(116, 205, 157);
-            run.Enabled = true;
+            var captured = (JsonObject)t.DeepClone();
+            if (pending is null)
+            {
+                pending = captured;
+                lastTaskId = taskId;
+                ShowPendingTask("●  已捕获新任务");
+                run.Enabled = true;
+            }
+            else
+            {
+                queuedTasks.Enqueue(captured);
+                AppendLog("任务已进入队列 " + taskId + "（等待数：" + queuedTasks.Count + "）");
+            }
             sendBack.Enabled = false;
             if (!consoleVisible) ToggleConsole();
-            AppendLog("捕获任务 " + taskId + "：" + (pending["type"]?.GetValue<string>() ?? "unknown"));
-            SetStatus("已捕获 ChatGPT 本地任务");
+            AppendLog("接收任务 " + taskId + "：" + (captured["type"]?.GetValue<string>() ?? "unknown"));
+            SetStatus(queuedTasks.Count > 0 ? "任务已接收并排队" : "已捕获 ChatGPT 本地任务");
         }
         catch (Exception ex) { SetStatus("任务解析失败：" + ex.Message); }
     }
@@ -271,6 +280,7 @@ internal sealed class MainForm : Form
     {
         if (pending is null) return;
         run.Enabled = false;
+        string executingTaskId = pending["task_id"]?.GetValue<string>() ?? "unknown";
         taskState.Text = "◌  正在执行";
         taskState.ForeColor = Accent;
         AppendLog("开始执行本地任务");
@@ -278,9 +288,9 @@ internal sealed class MainForm : Form
         try
         {
             lastResult = await agent.RunAsync(pending, msg => MessageBox.Show(this, msg, "本地操作确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes, CancellationToken.None);
+            lastResultTaskId = executingTaskId;
             resultBox.Text = lastResult;
             sendBack.Enabled = true;
-            pending = null;
             taskState.Text = "✓  任务已完成";
             taskState.ForeColor = Color.FromArgb(116, 205, 157);
             AppendLog("任务执行完成，结果已生成");
@@ -294,7 +304,31 @@ internal sealed class MainForm : Form
             AppendLog("执行失败：" + ex.Message);
             SetStatus("执行失败");
         }
-        finally { run.Enabled = pending is not null; }
+        finally
+        {
+            pending = null;
+            if (queuedTasks.Count > 0)
+            {
+                pending = queuedTasks.Dequeue();
+                lastTaskId = pending["task_id"]?.GetValue<string>();
+                ShowPendingTask("◷  队列任务待执行");
+                run.Enabled = true;
+                sendBack.Enabled = false;
+                AppendLog("已切换到下一项排队任务：" + lastTaskId);
+            }
+            else
+            {
+                run.Enabled = false;
+            }
+        }
+    }
+
+    private void ShowPendingTask(string label)
+    {
+        if (pending is null) return;
+        taskBox.Text = pending.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        taskState.Text = label + (queuedTasks.Count > 0 ? $" · 后续排队 {queuedTasks.Count} 项" : "");
+        taskState.ForeColor = Accent;
     }
 
     private async Task ReturnResult(bool send)
