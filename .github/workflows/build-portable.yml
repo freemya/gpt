@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - portable-desktop
+      - online-desktop-rebuild
     tags:
       - "v*"
   workflow_dispatch:
