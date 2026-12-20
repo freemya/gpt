@@ -95,7 +95,21 @@ list_directory: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UU
 read_file: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UUID"",""type"":""read_file"",""path"":""相对路径"",""offset"":0,""max_bytes"":32768}
 write_file: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UUID"",""type"":""write_file"",""path"":""相对路径"",""content"":""文本"",""overwrite"":true}
 只能使用 D 盘工作根目录内的相对路径。大文件读取按 UTF-8 字节偏移分段，按返回的 next_offset 继续。
-写入必须用户确认，覆盖前自动备份。当前版本暂不开放任意 CMD/PowerShell 执行。一次只下发一个任务，等待任务真实结果后再继续。";
+写入必须用户确认，覆盖前自动备份。当前版本暂不开放任意 CMD/PowerShell 执行。
+桌面控制任务：
+desktop_info: 获取屏幕范围、鼠标位置和当前前台窗口。
+list_windows: 列出可见窗口标题、PID 和 HWND。
+activate_window: {""window_title"":""窗口标题关键字""}
+click: {""window_title"":""目标窗口标题关键字"",""x"":500,""y"":300,""button"":""left""}；button 只允许 left/right。
+double_click: 与 click 相同，执行两次左键点击。
+type_text: {""window_title"":""目标窗口标题关键字"",""text"":""要输入的文字""}；最多 4000 字符。
+press_key_combo: {""window_title"":""目标窗口标题关键字"",""keys"":""CTRL+S""}
+move_mouse: {""x"":500,""y"":300}
+scroll: {""x"":500,""y"":300,""delta"":120}
+drag: {""from_x"":100,""from_y"":100,""to_x"":300,""to_y"":300,""button"":""left""}
+list_processes: 列出当前进程名称和 PID。
+所有键鼠输入必须先明确指定目标窗口标题，助手会尝试激活目标窗口后再操作；坐标使用虚拟桌面绝对坐标。当前只提供单次点击/双击，循环自动点击将在具备暂停和急停控制后再开放。";
+
 
     private string Safe(string relativePath)
     {
@@ -138,6 +152,91 @@ write_file: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UUID""
 
         if (type is "run_cmd" or "run_powershell")
             return JsonSerializer.Serialize(new { ok = false, code = "SHELL_DISABLED", message = "安全保护：任意 CMD/PowerShell 执行暂未开放，避免绕过 D 盘工作区限制。" });
+
+        if (type == "desktop_info")
+            return JsonSerializer.Serialize(new { ok = true, info = GptLocal.Desktop.DesktopAutomationTools.DesktopInfo() });
+
+        if (type == "list_windows")
+            return JsonSerializer.Serialize(new { ok = true, windows = GptLocal.Desktop.WindowsControl.ListWindows() });
+
+        if (type == "list_processes")
+            return JsonSerializer.Serialize(new { ok = true, processes = GptLocal.Desktop.WindowsControl.ListProcesses() });
+
+        if (type == "activate_window")
+        {
+            string title = task["window_title"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrWhiteSpace(title))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_TITLE_REQUIRED", message = "必须提供目标窗口标题关键字。" });
+            string activation = GptLocal.Desktop.WindowsControl.ActivateWindow(title);
+            return JsonSerializer.Serialize(new { ok = activation.StartsWith("已切换到窗口：", StringComparison.Ordinal), result = activation });
+        }
+
+        if (type is "click" or "double_click" or "type_text" or "press_key_combo")
+        {
+            string title = task["window_title"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrWhiteSpace(title))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_TITLE_REQUIRED", message = "键鼠操作必须提供 window_title，避免误操作其他窗口。" });
+
+            string activation = GptLocal.Desktop.WindowsControl.ActivateWindow(title);
+            if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
+
+            await Task.Delay(250, cancellationToken);
+            if (type == "type_text")
+            {
+                string input = task["text"]?.GetValue<string>() ?? "";
+                return JsonSerializer.Serialize(new { ok = !string.IsNullOrEmpty(input), result = GptLocal.Desktop.WindowsControl.TypeText(input) });
+            }
+            if (type == "press_key_combo")
+            {
+                string keys = task["keys"]?.GetValue<string>() ?? "";
+                return JsonSerializer.Serialize(new { ok = !string.IsNullOrWhiteSpace(keys), result = GptLocal.Desktop.DesktopAutomationTools.PressKeyCombo(keys) });
+            }
+
+            int x = task["x"]?.GetValue<int>() ?? -1;
+            int y = task["y"]?.GetValue<int>() ?? -1;
+            string button = task["button"]?.GetValue<string>() ?? "left";
+            if (button is not ("left" or "right"))
+                return JsonSerializer.Serialize(new { ok = false, code = "INVALID_MOUSE_BUTTON", message = "button 只允许 left 或 right。" });
+
+            string firstClick = GptLocal.Desktop.WindowsControl.Click(x, y, button);
+            if (type == "double_click")
+            {
+                await Task.Delay(120, cancellationToken);
+                string secondClick = GptLocal.Desktop.WindowsControl.Click(x, y, button);
+                return JsonSerializer.Serialize(new { ok = secondClick.StartsWith("已执行", StringComparison.Ordinal), first = firstClick, second = secondClick, target_window = title, x, y, button });
+            }
+            return JsonSerializer.Serialize(new { ok = firstClick.StartsWith("已执行", StringComparison.Ordinal), result = firstClick, target_window = title, x, y, button });
+        }
+
+        if (type == "move_mouse")
+        {
+            int x = task["x"]?.GetValue<int>() ?? -1;
+            int y = task["y"]?.GetValue<int>() ?? -1;
+            return JsonSerializer.Serialize(new { ok = true, result = GptLocal.Desktop.DesktopAutomationTools.MoveMouse(x, y) });
+        }
+
+        if (type == "scroll")
+        {
+            int x = task["x"]?.GetValue<int>() ?? -1;
+            int y = task["y"]?.GetValue<int>() ?? -1;
+            int delta = task["delta"]?.GetValue<int>() ?? 0;
+            string result = GptLocal.Desktop.DesktopAutomationTools.Scroll(x, y, delta);
+            return JsonSerializer.Serialize(new { ok = result.StartsWith("已在", StringComparison.Ordinal), result, x, y, delta });
+        }
+
+        if (type == "drag")
+        {
+            int fromX = task["from_x"]?.GetValue<int>() ?? -1;
+            int fromY = task["from_y"]?.GetValue<int>() ?? -1;
+            int toX = task["to_x"]?.GetValue<int>() ?? -1;
+            int toY = task["to_y"]?.GetValue<int>() ?? -1;
+            string button = task["button"]?.GetValue<string>() ?? "left";
+            if (button is not ("left" or "right"))
+                return JsonSerializer.Serialize(new { ok = false, code = "INVALID_MOUSE_BUTTON", message = "button 只允许 left 或 right。" });
+            string result = GptLocal.Desktop.DesktopAutomationTools.Drag(fromX, fromY, toX, toY, button);
+            return JsonSerializer.Serialize(new { ok = result.StartsWith("已完成", StringComparison.Ordinal), result });
+        }
 
         if (type == "list_directory")
         {
