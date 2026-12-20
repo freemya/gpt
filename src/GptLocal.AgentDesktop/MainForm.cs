@@ -21,17 +21,12 @@ internal sealed class MainForm : Form
     };
     private readonly Label status = new() { AutoSize = true, Text = "正在初始化 ChatGPT 网页…" };
     private readonly Label rootLabel = new() { AutoSize = true };
+    private const string AssistantLauncher = @"(()=>{const id='gpt-local-agent-launcher';const install=()=>{if(!document.body||document.getElementById(id))return;const b=document.createElement('button');b.id=id;b.type='button';b.textContent='✦ 本地助手';b.title='打开或收起 GPT 本地助手（Ctrl+Shift+Space）';b.style.cssText='position:fixed;right:22px;bottom:22px;z-index:2147483647;border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:12px 18px;background:linear-gradient(135deg,#343541,#202123);color:#fff;font:600 14px Segoe UI,sans-serif;letter-spacing:.2px;box-shadow:0 8px 28px rgba(0,0,0,.32);cursor:pointer;transition:transform .16s ease,box-shadow .16s ease,background .16s ease';b.onmouseenter=()=>{b.style.transform='translateY(-2px)';b.style.boxShadow='0 12px 32px rgba(0,0,0,.42)';b.style.background='linear-gradient(135deg,#454654,#292a31)';};b.onmouseleave=()=>{b.style.transform='none';b.style.boxShadow='0 8px 28px rgba(0,0,0,.32)';b.style.background='linear-gradient(135deg,#343541,#202123)';};b.onclick=()=>window.chrome.webview.postMessage({kind:'toggle-assistant'});document.body.appendChild(b);};install();new MutationObserver(install).observe(document.documentElement,{childList:true,subtree:true});})();";
     private readonly Button run = new() { Text = "执行本地任务", Width = 120, Height = 34, Enabled = false };
     private readonly Button copy = new() { Text = "复制助手协议", Width = 110, Height = 32 };
     private readonly Button choose = new() { Text = "工作目录…", Width = 100, Height = 32 };
     private readonly Button sendBack = new() { Text = "回传结果到 ChatGPT", Dock = DockStyle.Fill, Enabled = false };
     private readonly CheckBox autoSend = new() { Text = "回传后自动发送", AutoSize = true };
-    private readonly Button assistantToggle = new()
-    {
-        Text = "打开本地助手", Width = 124, Height = 34,
-        Anchor = AnchorStyles.Top | AnchorStyles.Right
-    };
-
     private readonly Panel side = new()
     {
         Dock = DockStyle.Fill, Padding = new Padding(10),
@@ -64,36 +59,15 @@ internal sealed class MainForm : Form
         BackColor = Color.FromArgb(20, 24, 32);
         ForeColor = Color.Gainsboro;
 
-        var header = new Panel
-        {
-            Dock = DockStyle.Top, Height = 52,
-            BackColor = Color.FromArgb(29, 35, 46)
-        };
-        var brand = new Label
-        {
-            Text = "ChatGPT", Font = new Font("Segoe UI Semibold", 13),
-            AutoSize = true, ForeColor = Color.White, Location = new Point(16, 15)
-        };
-        status.Location = new Point(140, 18);
-        status.ForeColor = Color.Silver;
-        rootLabel.Text = "本地目录：" + agent.Root;
-        rootLabel.ForeColor = Color.LightSkyBlue;
-        rootLabel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        rootLabel.AutoSize = true;
-        assistantToggle.Location = new Point(Width - assistantToggle.Width - 36, 9);
-        header.Resize += (_, _) =>
-        {
-            assistantToggle.Left = header.ClientSize.Width - assistantToggle.Width - 14;
-            rootLabel.Left = Math.Max(400, assistantToggle.Left - rootLabel.Width - 18);
-        };
-        header.Controls.AddRange([brand, status, rootLabel, assistantToggle]);
+        KeyPreview = true;
 
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8,
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10,
             BackColor = Color.FromArgb(27, 32, 42)
         };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
@@ -101,36 +75,39 @@ internal sealed class MainForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         layout.Controls.Add(new Label
         {
             Text = "本地小助手", Dock = DockStyle.Fill,
             Font = new Font("Microsoft YaHei UI", 12, FontStyle.Bold),
             ForeColor = Color.White
         }, 0, 0);
+        rootLabel.Text = "工作目录：" + agent.Root;
+        rootLabel.ForeColor = Color.LightSkyBlue;
+        layout.Controls.Add(rootLabel, 0, 1);
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
         buttons.Controls.Add(copy);
         buttons.Controls.Add(choose);
-        layout.Controls.Add(buttons, 0, 1);
+        layout.Controls.Add(buttons, 0, 2);
         layout.Controls.Add(new Label
         {
             Text = "自动捕获的任务", Dock = DockStyle.Fill,
             ForeColor = Color.LightSkyBlue
-        }, 0, 2);
-        layout.Controls.Add(taskBox, 0, 3);
-        layout.Controls.Add(run, 0, 4);
-        layout.Controls.Add(resultBox, 0, 5);
-        layout.Controls.Add(sendBack, 0, 6);
-        layout.Controls.Add(autoSend, 0, 7);
+        }, 0, 3);
+        layout.Controls.Add(taskBox, 0, 4);
+        layout.Controls.Add(run, 0, 5);
+        layout.Controls.Add(resultBox, 0, 6);
+        layout.Controls.Add(sendBack, 0, 7);
+        layout.Controls.Add(autoSend, 0, 8);
+        layout.Controls.Add(status, 0, 9);
         side.Controls.Add(layout);
 
         split.Panel1.Controls.Add(web);
         split.Panel2.Controls.Add(side);
         split.Panel2Collapsed = true;
         Controls.Add(split);
-        Controls.Add(header);
 
-        assistantToggle.Click += (_, _) => ToggleAssistant();
         copy.Click += (_, _) =>
         {
             Clipboard.SetText(agent.Protocol);
@@ -165,7 +142,6 @@ internal sealed class MainForm : Form
     {
         assistantVisible = !assistantVisible;
         split.Panel2Collapsed = !assistantVisible;
-        assistantToggle.Text = assistantVisible ? "收起本地助手" : "打开本地助手";
         if (assistantVisible)
         {
             int maxDistance = split.ClientSize.Width
@@ -194,6 +170,7 @@ internal sealed class MainForm : Form
             {
                 if (e.IsSuccess)
                 {
+                    await web.CoreWebView2.ExecuteScriptAsync(AssistantLauncher);
                     await web.CoreWebView2.ExecuteScriptAsync(Observer);
                     status.Text = "ChatGPT 已打开，请正常登录";
                 }
@@ -215,6 +192,11 @@ internal sealed class MainForm : Form
         try
         {
             var m = JsonNode.Parse(e.WebMessageAsJson) as JsonObject;
+            if (m?["kind"]?.GetValue<string>() == "toggle-assistant")
+            {
+                ToggleAssistant();
+                return;
+            }
             if (m?["kind"]?.GetValue<string>() != "local-agent-task" ||
                 m["task"] is not JsonObject t) return;
 
