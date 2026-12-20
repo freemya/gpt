@@ -53,7 +53,7 @@ internal sealed class MainForm : Form
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "GPTLocalAgent", "WebView2");
 
-    private const string Observer = @"(()=>{if(window.__gptAgentObserver)return;window.__gptAgentObserver=true;const seen=new Set();const selector='pre code.language-local-agent-task,code.language-local-agent-task';document.querySelectorAll(selector).forEach(el=>seen.add((el.innerText||el.textContent||'').trim()));const scan=()=>document.querySelectorAll(selector).forEach(el=>{const raw=(el.innerText||el.textContent||'').trim();if(!raw||seen.has(raw))return;seen.add(raw);try{const task=JSON.parse(raw);if(task&&typeof task.type==='string')window.chrome.webview.postMessage({kind:'local-agent-task',task});}catch{}});new MutationObserver(scan).observe(document.documentElement,{childList:true,subtree:true});})();";
+    private const string Observer = @"(()=>{if(window.__gptAgentObserver)return;window.__gptAgentObserver=true;const seen=new Set();const selector='pre code[class*="language-local-agent-task"],code[class*="language-local-agent-task"],pre[class*="language-local-agent-task"]';let queued=false;const scan=()=>{queued=false;document.querySelectorAll(selector).forEach(el=>{const raw=(el.innerText||el.textContent||'').trim();if(!raw||seen.has(raw))return;try{const task=JSON.parse(raw);if(task&&typeof task.type==='string'){seen.add(raw);window.chrome.webview.postMessage({kind:'local-agent-task',task});}}catch{}});};const schedule=()=>{if(queued)return;queued=true;queueMicrotask(scan);};new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class']});schedule();})();";
 
     public MainForm()
     {
