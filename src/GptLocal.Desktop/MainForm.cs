@@ -1,56 +1,44 @@
-using System.Diagnostics;
-using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 
 namespace GptLocal.Desktop;
 
 public sealed class MainForm : Form
 {
-    private readonly TextBox _endpoint = new() { Text = "http://localhost:11434", Width = 230 };
-    private readonly TextBox _model = new() { Text = "qwen3.8:27b", Width = 180 };
-    private readonly RichTextBox _chat = new() { Dock = DockStyle.Fill, ReadOnly = true, BackColor = Color.FromArgb(25, 28, 34), ForeColor = Color.Gainsboro, Font = new Font("Microsoft YaHei UI", 10) };
-    private readonly TextBox _prompt = new() { Dock = DockStyle.Fill, Multiline = true, Height = 76, Font = new Font("Microsoft YaHei UI", 10) };
-    private readonly Button _send = new() { Text = "发送", Width = 100, Height = 42 };
-    private readonly Button _screen = new() { Text = "截取屏幕", Width = 110 };
-    private readonly Button _process = new() { Text = "查看进程", Width = 110 };
-    private readonly Button _stop = new() { Text = "停止请求", Width = 110 };
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(5) };
-    private readonly List<JsonObject> _messages = [];
+    private readonly TextBox _apiKey = new() { Width = 300, UseSystemPasswordChar = true, PlaceholderText = "粘贴 OpenAI API Key（保存在 Windows 凭据管理器）" };
+    private readonly TextBox _model = new() { Width = 170, Text = "gpt-6.2-sol" };
+    private readonly RichTextBox _chat = new() { Dock = DockStyle.Fill, ReadOnly = true, BackColor = Color.FromArgb(25, 28, 34), ForeColor = Color.Gainsboro, Font = new Font("Microsoft YaHei UI", 10), BorderStyle = BorderStyle.None };
+    private readonly TextBox _prompt = new() { Dock = DockStyle.Fill, Multiline = true, Height = 82, Font = new Font("Microsoft YaHei UI", 10), PlaceholderText = "直接用中文告诉助手要做什么……（Enter 发送，Shift+Enter 换行）" };
+    private readonly Button _send = new() { Text = "发送", Width = 100, Height = 44 };
+    private readonly Button _saveKey = new() { Text = "保存 API Key", Width = 110 };
+    private readonly Button _newChat = new() { Text = "新建对话", Width = 100 };
+    private readonly Button _stop = new() { Text = "停止", Width = 80 };
+    private readonly Label _status = new() { AutoSize = true, ForeColor = Color.LightGreen, Padding = new Padding(8, 7, 0, 0), Text = "在线模式" };
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(3) };
+    private string? _previousResponseId;
     private CancellationTokenSource? _requestCts;
-
-    private const string ToolSchema = """
-    [
-      {"type":"function","function":{"name":"list_windows","description":"列出当前桌面可见窗口及标题、进程号。","parameters":{"type":"object","properties":{},"required":[]}}},
-      {"type":"function","function":{"name":"capture_screen","description":"截取整个虚拟桌面并保存 PNG，返回文件路径。","parameters":{"type":"object","properties":{},"required":[]}}},
-      {"type":"function","function":{"name":"list_processes","description":"列出当前 Windows 进程名称和 PID。","parameters":{"type":"object","properties":{},"required":[]}}},
-      {"type":"function","function":{"name":"activate_window","description":"将标题包含指定文字的窗口切换到前台。","parameters":{"type":"object","properties":{"title_contains":{"type":"string"}},"required":["title_contains"]}}},
-      {"type":"function","function":{"name":"launch_app","description":"启动一个本机程序，参数为 exe 路径或 Windows 可启动程序名。","parameters":{"type":"object","properties":{"file_name":{"type":"string"}},"required":["file_name"]}}},
-      {"type":"function","function":{"name":"click","description":"在屏幕绝对坐标执行鼠标左键或右键点击。","parameters":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"button":{"type":"string","enum":["left","right"]}},"required":["x","y","button"]}}},
-      {"type":"function","function":{"name":"type_text","description":"向当前前台窗口输入普通文本。","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}},
-      {"type":"function","function":{"name":"press_key","description":"按下一个支持的键：Enter、Tab、Esc、Space、方向键、Ctrl、Alt、Shift、F1-F12。","parameters":{"type":"object","properties":{"key":{"type":"string"}},"required":["key"]}}}
-    ]
-    """;
 
     public MainForm()
     {
-        Text = "GPT 本地电脑助手 - 便携版";
+        Text = "GPT 联网电脑助手";
         MinimumSize = new Size(900, 650);
-        Size = new Size(1120, 780);
+        Size = new Size(1180, 820);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(34, 38, 46);
         ForeColor = Color.White;
 
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(10, 8, 8, 4), BackColor = Color.FromArgb(45, 50, 60), WrapContents = false };
-        top.Controls.Add(new Label { Text = "模型服务", AutoSize = true, Padding = new Padding(0, 7, 0, 0) });
-        top.Controls.Add(_endpoint);
-        top.Controls.Add(new Label { Text = "模型", AutoSize = true, Padding = new Padding(8, 7, 0, 0) });
-        top.Controls.Add(_model);
-        top.Controls.Add(_screen);
-        top.Controls.Add(_process);
-        top.Controls.Add(_stop);
+        try { _apiKey.Text = CredentialStore.Read("GPTLocalDesktop/OpenAI") ?? ""; } catch { }
 
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 112, Padding = new Padding(10), BackColor = Color.FromArgb(45, 50, 60) };
-        var sendPanel = new Panel { Dock = DockStyle.Right, Width = 112, Padding = new Padding(8) };
+        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(12, 10, 8, 4), BackColor = Color.FromArgb(45, 50, 60), WrapContents = false };
+        top.Controls.Add(new Label { Text = "在线模型", AutoSize = true, Padding = new Padding(0, 8, 0, 0) });
+        top.Controls.Add(_model);
+        top.Controls.Add(_apiKey);
+        top.Controls.Add(_saveKey);
+        top.Controls.Add(_newChat);
+        top.Controls.Add(_stop);
+        top.Controls.Add(_status);
+
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 116, Padding = new Padding(12), BackColor = Color.FromArgb(45, 50, 60) };
+        var sendPanel = new Panel { Dock = DockStyle.Right, Width = 116, Padding = new Padding(8) };
         _send.Dock = DockStyle.Fill;
         sendPanel.Controls.Add(_send);
         bottom.Controls.Add(sendPanel);
@@ -60,19 +48,48 @@ public sealed class MainForm : Form
         Controls.Add(bottom);
         Controls.Add(top);
 
-        _send.Click += async (_, _) => await SendAsync();
-        _prompt.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter && !e.Shift) { e.SuppressKeyPress = true; await SendAsync(); } };
-        _screen.Click += (_, _) => CaptureScreen();
-        _process.Click += (_, _) => ShowProcesses();
+        _saveKey.Click += (_, _) => SaveApiKey();
+        _newChat.Click += (_, _) => { _previousResponseId = null; AddLine("系统", "已新建对话，上下文已重置。"); };
         _stop.Click += (_, _) => _requestCts?.Cancel();
-        AddLine("系统", "便携版已启动。模型通过本机 Ollama 接入，不需要 API Key。模型支持工具调用时，GPT 可以查看窗口、截图，并在你逐项确认后操作鼠标、键盘和启动程序。请先确认 Ollama 正在运行，模型名称与本机一致。");
+        _send.Click += async (_, _) => await SendAsync();
+        _prompt.KeyDown += async (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter && !e.Shift) { e.SuppressKeyPress = true; await SendAsync(); }
+        };
+
+        AddLine("系统", "联网电脑助手已启动。先保存 OpenAI API Key，然后直接输入中文指令。支持在线模型对话、网页搜索、屏幕截图视觉分析，以及本机窗口、鼠标和键盘操作。电脑操作会在执行前征求确认。");
+    }
+
+    private void SaveApiKey()
+    {
+        var key = _apiKey.Text.Trim();
+        if (!key.StartsWith("sk-", StringComparison.Ordinal))
+        {
+            MessageBox.Show(this, "请填写有效格式的 OpenAI API Key。", "API Key", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        try
+        {
+            CredentialStore.Write("GPTLocalDesktop/OpenAI", key);
+            _apiKey.Clear();
+            _status.Text = "API Key 已安全保存";
+            AddLine("系统", "API Key 已保存到 Windows 凭据管理器，不写入配置文件。");
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+    }
+
+    private string GetApiKey()
+    {
+        var typed = _apiKey.Text.Trim();
+        if (typed.StartsWith("sk-", StringComparison.Ordinal)) return typed;
+        return CredentialStore.Read("GPTLocalDesktop/OpenAI") ?? "";
     }
 
     private void AddLine(string who, string text)
     {
         _chat.SelectionStart = _chat.TextLength;
-        _chat.SelectionColor = who == "你" ? Color.LightSkyBlue : who == "GPT" ? Color.LightGreen : Color.Khaki;
-        _chat.AppendText($"[{who}] {text}\r\n\r\n");
+        _chat.SelectionColor = who switch { "你" => Color.LightSkyBlue, "GPT" => Color.LightGreen, "电脑" => Color.Khaki, _ => Color.Silver };
+        _chat.AppendText($"[{who}] {text}{Environment.NewLine}{Environment.NewLine}");
         _chat.ScrollToCaret();
     }
 
@@ -80,123 +97,89 @@ public sealed class MainForm : Form
     {
         var prompt = _prompt.Text.Trim();
         if (prompt.Length == 0) return;
+        string apiKey;
+        try { apiKey = GetApiKey(); }
+        catch (Exception ex) { AddLine("错误", ex.Message); return; }
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            MessageBox.Show(this, "请先粘贴 OpenAI API Key 并点击“保存 API Key”。", "尚未配置在线模型", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
         _prompt.Clear();
         AddLine("你", prompt);
-        if (_messages.Count == 0)
-            _messages.Add(new JsonObject { ["role"] = "system", ["content"] = "你是 Windows 本地电脑助手。需要查看电脑状态时调用 list_windows、capture_screen、list_processes。需要操作电脑时必须调用工具，不要假装已执行。每次只执行必要动作；工具会要求用户确认。截图返回文件路径，你不能直接读取图片内容，因此不要声称看到了截图像素。危险操作不得尝试。" });
-        _messages.Add(new JsonObject { ["role"] = "user", ["content"] = prompt });
         _send.Enabled = false;
         _requestCts = new CancellationTokenSource();
+        _status.Text = "正在连接在线模型…";
         try
         {
-            var url = _endpoint.Text.Trim().TrimEnd('/') + "/api/chat";
-            for (var turn = 0; turn < 8; turn++)
-            {
-                var body = new JsonObject
-                {
-                    ["model"] = _model.Text.Trim(),
-                    ["stream"] = false,
-                    ["messages"] = new JsonArray(_messages.Select(x => (JsonNode?)x.DeepClone()).ToArray()),
-                    ["tools"] = JsonNode.Parse(ToolSchema)
-                };
-                using var response = await _http.PostAsJsonAsync(url, body, _requestCts.Token);
-                var raw = await response.Content.ReadAsStringAsync(_requestCts.Token);
-                if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Ollama 返回 {(int)response.StatusCode}: {raw}");
-                var result = JsonNode.Parse(raw);
-                var message = result?["message"] as JsonObject ?? throw new InvalidOperationException("Ollama 响应中没有 message。");
-                var calls = message["tool_calls"] as JsonArray;
-                if (calls is null || calls.Count == 0)
-                {
-                    var answer = message["content"]?.GetValue<string>() ?? "(模型没有返回文本)";
-                    _messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = answer });
-                    AddLine("GPT", answer);
-                    return;
-                }
-
-                _messages.Add((JsonObject)message.DeepClone());
-                foreach (var call in calls)
-                {
-                    var function = call?["function"];
-                    var name = function?["name"]?.GetValue<string>() ?? "";
-                    var args = function?["arguments"] as JsonObject ?? new JsonObject();
-                    var output = await ExecuteToolAsync(name, args);
-                    _messages.Add(new JsonObject
-                    {
-                        ["role"] = "tool",
-                        ["tool_name"] = name,
-                        ["content"] = output
-                    });
-                    AddLine("电脑工具", $"{name}: {output}");
-                }
-            }
-            AddLine("系统", "已达到单次对话工具调用上限（8 轮），为避免无限操作已停止。");
+            var client = new ResponsesApiClient(_http, apiKey, _model.Text.Trim());
+            var result = await client.RunTurnAsync(prompt, _previousResponseId, ExecuteToolAsync,
+                text => BeginInvoke(() => AddLine("电脑", text)), _requestCts.Token);
+            _previousResponseId = result.ResponseId;
+            AddLine("GPT", result.Answer);
+            _status.Text = "已连接";
         }
-        catch (OperationCanceledException) { AddLine("系统", "请求已停止。"); }
-        catch (Exception ex) { AddLine("错误", ex.Message); }
+        catch (OperationCanceledException) { AddLine("系统", "已停止当前请求。"); _status.Text = "已停止"; }
+        catch (Exception ex) { AddLine("错误", ex.Message); _status.Text = "连接失败"; }
         finally { _send.Enabled = true; _requestCts?.Dispose(); _requestCts = null; }
     }
 
-    private Task<string> ExecuteToolAsync(string name, JsonObject args)
+    private async Task<JsonNode> ExecuteToolAsync(string name, JsonObject args, CancellationToken cancellationToken)
     {
-        string GetString(string key) => args[key]?.GetValue<string>() ?? "";
-        int GetInt(string key) => args[key]?.GetValue<int>() ?? 0;
-        try
+        string S(string key) => args[key]?.GetValue<string>() ?? "";
+        int I(string key) => args[key]?.GetValue<int>() ?? 0;
+        switch (name)
         {
-            switch (name)
+            case "capture_screen":
             {
-                case "list_windows": return Task.FromResult(WindowsControl.ListWindows());
-                case "capture_screen": return Task.FromResult(WindowsControl.CaptureScreen());
-                case "list_processes": return Task.FromResult(WindowsControl.ListProcesses());
-                case "activate_window":
-                {
-                    var title = GetString("title_contains");
-                    if (!ConfirmAction($"允许切换到窗口标题包含“{title}”的窗口吗？")) return Task.FromResult("用户拒绝了操作。");
-                    return Task.FromResult(WindowsControl.ActivateWindow(title));
-                }
-                case "launch_app":
-                {
-                    var file = GetString("file_name");
-                    if (!ConfirmAction($"允许启动程序吗？\r\n\r\n{file}")) return Task.FromResult("用户拒绝了操作。");
-                    return Task.FromResult(WindowsControl.LaunchApp(file));
-                }
-                case "click":
-                {
-                    var x = GetInt("x"); var y = GetInt("y"); var button = GetString("button");
-                    if (!ConfirmAction($"允许执行鼠标{(button == "right" ? "右键" : "左键")}点击？\r\n坐标：{x}, {y}")) return Task.FromResult("用户拒绝了操作。");
-                    return Task.FromResult(WindowsControl.Click(x, y, button));
-                }
-                case "type_text":
-                {
-                    var text = GetString("text");
-                    if (!ConfirmAction($"允许向当前前台窗口输入以下内容吗？\r\n\r\n{text}")) return Task.FromResult("用户拒绝了操作。");
-                    return Task.FromResult(WindowsControl.TypeText(text));
-                }
-                case "press_key":
-                {
-                    var key = GetString("key");
-                    if (!ConfirmAction($"允许按下 {key} 键吗？")) return Task.FromResult("用户拒绝了操作。");
-                    return Task.FromResult(WindowsControl.PressKey(key));
-                }
-                default: return Task.FromResult($"未知工具：{name}");
+                var shot = WindowsControl.CaptureScreenBytes();
+                var base64 = Convert.ToBase64String(shot);
+                return new JsonArray(
+                    new JsonObject { ["type"] = "input_text", ["text"] = "当前 Windows 桌面截图。请根据图像判断实际屏幕内容。" },
+                    new JsonObject { ["type"] = "input_image", ["image_url"] = "data:image/png;base64," + base64, ["detail"] = "original" });
             }
+            case "list_windows": return JsonValue.Create(WindowsControl.ListWindows())!;
+            case "list_processes": return JsonValue.Create(WindowsControl.ListProcesses())!;
+            case "activate_window":
+            {
+                var title = S("title_contains");
+                if (!Confirm($"允许切换到窗口标题包含“{title}”的窗口吗？")) return JsonValue.Create("用户拒绝了操作。")!;
+                return JsonValue.Create(WindowsControl.ActivateWindow(title))!;
+            }
+            case "launch_app":
+            {
+                var file = S("file_name");
+                if (!Confirm($"允许启动这个程序吗？{Environment.NewLine}{file}")) return JsonValue.Create("用户拒绝了操作。")!;
+                return JsonValue.Create(WindowsControl.LaunchApp(file))!;
+            }
+            case "click":
+            {
+                var x = I("x"); var y = I("y"); var button = S("button");
+                if (!Confirm($"允许鼠标{(button == "right" ? "右键" : "左键")}点击坐标 ({x}, {y}) 吗？")) return JsonValue.Create("用户拒绝了操作。")!;
+                return JsonValue.Create(WindowsControl.Click(x, y, button))!;
+            }
+            case "type_text":
+            {
+                var text = S("text");
+                if (!Confirm($"允许向当前窗口输入以下内容吗？{Environment.NewLine}{Environment.NewLine}{text}")) return JsonValue.Create("用户拒绝了操作。")!;
+                return JsonValue.Create(WindowsControl.TypeText(text))!;
+            }
+            case "press_key":
+            {
+                var key = S("key");
+                if (!Confirm($"允许按下 {key} 键吗？")) return JsonValue.Create("用户拒绝了操作。")!;
+                return JsonValue.Create(WindowsControl.PressKey(key))!;
+            }
+            case "search_files":
+            {
+                var folder = S("folder"); var pattern = S("pattern");
+                return JsonValue.Create(WindowsControl.SearchFiles(folder, pattern))!;
+            }
+            default: return JsonValue.Create("未知工具：" + name)!;
         }
-        catch (Exception ex) { return Task.FromResult($"工具执行失败：{ex.Message}"); }
     }
 
-    private bool ConfirmAction(string message) =>
+    private bool Confirm(string message) =>
         MessageBox.Show(this, message, "电脑操作确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
-
-    private void CaptureScreen()
-    {
-        try { AddLine("系统", WindowsControl.CaptureScreen()); }
-        catch (Exception ex) { AddLine("错误", ex.Message); }
-    }
-
-    private void ShowProcesses()
-    {
-        var text = WindowsControl.ListProcesses();
-        var dlg = new Form { Text = "当前进程", Size = new Size(650, 600), StartPosition = FormStartPosition.CenterParent };
-        dlg.Controls.Add(new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, WordWrap = false, Text = text });
-        dlg.ShowDialog(this);
-    }
 }
