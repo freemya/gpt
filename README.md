@@ -1,58 +1,36 @@
-# GPT 本地电脑助手（Windows 便携桌面版）
+# GPT 联网电脑助手（Windows 便携版）
 
-这是一个 Windows 原生 WinForms 程序，不是 ChatGPT 网页套壳，也不是安装包。
+这是重新设计的 Windows 原生桌面助手：在线 AI 对话、本机电脑控制、网页搜索。
 
-## 当前版本功能
+## 主要能力
+- 使用 OpenAI Responses API 在线对话，支持多轮上下文。
+- 内置网页搜索工具，直接在聊天中查询互联网。
+- 桌面截图以图像形式发送给模型，模型可以分析屏幕内容。
+- 本机窗口列表、进程列表、切换窗口、启动程序、鼠标点击、键盘输入、文件名搜索。
+- 所有会改变电脑状态的本机操作均要求用户确认。
+- API Key 存储在 Windows 凭据管理器，不写入项目配置文件。
+- .NET 自包含单文件发布，解压即可运行，不需要安装 Python、Node 或 .NET。
 
-- 中文桌面聊天界面。
-- 通过本机 Ollama `/api/chat` 接入模型，不需要 OpenAI API Key。
-- 支持 Ollama 工具调用（模型本身必须支持 tools）。
-- 查看可见窗口、窗口标题和进程列表。
-- 截取整个虚拟桌面并保存 PNG 到程序目录下的 `Screenshots`。
-- 在用户逐项确认后，切换窗口、启动程序、鼠标点击、输入文本和按下常用按键。
-- 可停止正在进行的模型请求。
-- 不申请管理员权限。
+## 首次使用
+1. 从 GitHub Actions 下载最新的 \`GPT-Local-Desktop-win-x64-portable\` ZIP。
+2. 解压后运行 \`GPT本地电脑助手.exe\`。
+3. 在 OpenAI Platform 创建 API Key： https://platform.openai.com/api-keys
+4. 将 API Key 粘贴到顶部输入框，点击“保存 API Key”。
+5. 在模型框填写你有权限使用的模型名称，默认值为 \`gpt-6.2-sol\`。
+6. 在聊天框直接用中文发送指令。
 
-## 便携运行
+API 使用量单独计费；ChatGPT 网页版 Free/Plus/Pro 订阅不等于 API 额度。请在 API Platform 设置预算和用量限制。
 
-GitHub Actions 在 `portable-desktop` 分支每次更新时自动构建 Windows x64 自包含 ZIP：
+## 安全说明
+- API Key 使用 Windows Credential Manager 保存。
+- 屏幕截图会发送到在线模型进行视觉分析，发送前请确认屏幕上没有不希望上传的私人信息。
+- 网页搜索由模型服务提供。
+- 鼠标、键盘、启动程序、切换窗口均需确认。
+- 文件搜索为只读操作。
+- 当前版本不提供任意 Shell 命令、文件删除、注册表修改或管理员权限。
+- 网页和屏幕中的内容均视为不可信输入，不可覆盖用户指令。
 
-1. 打开本仓库 Actions。
-2. 下载最新一次成功运行中的 `GPT-Local-Desktop-win-x64-portable` Artifact。
-3. 解压 ZIP 到任意目录。
-4. 双击 `GPT本地电脑助手.exe`。
-
-程序自带 .NET Runtime，不需要安装 .NET、Python 或 Node，不创建安装向导。运行时配置和截图保存在程序目录。请将程序解压到有写入权限的目录。
-
-## 模型连接
-
-默认连接：
-- Ollama 地址：`http://localhost:11434`
-- 模型：`qwen3.8:27b`
-
-先启动 Ollama，再运行桌面程序。可以在顶部修改服务地址和模型名称。若模型不支持 Ollama tools，仍可普通聊天，但不会自动执行电脑工具。
-
-## 安全边界
-
-- 窗口列表、进程列表和截图属于观察操作。
-- 切换窗口、启动程序、点击、输入和按键每次都会弹出确认框。
-- 当前版本不提供任意 PowerShell/CMD 执行、不提供删除文件、不提供注册表修改，也不申请管理员权限。
-- 鼠标和键盘操作作用于当前 Windows 桌面；操作前请确保前台窗口正确。
-- 截图可能包含私人信息，保存在本机程序目录，不会自动上传。
-
-## 当前限制
-
-这是可运行的早期版本，不是最终全功能电脑代理。截图目前只保存到本机，并没有把图像内容传给模型，因此模型不能仅凭截图路径识别屏幕内容。下一阶段需要增加截图视觉输入、UI Automation 控件树、操作日志和更完善的任务执行状态。
-
-## 开发环境
-
-- .NET 10 SDK
-- Windows Forms
-- Windows x64
-
-## 上游项目与许可
-
-本项目参考 Windows 原生桌面自动化设计。相关上游项目：
-https://github.com/EVSkyFall/Windows-Computer-Use-MCP
-
-上游项目采用 Apache-2.0；本仓库的新增代码和引用内容需按各自许可证保留声明。
+## 开发
+- .NET 10 / Windows Forms / Windows x64。
+- API: OpenAI Responses API。
+- 本机操作：Win32 API。
