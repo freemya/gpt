@@ -27,3 +27,4 @@ jobs:
           name: GPT-Local-Agent-Preview-win-x64
           path: GPT-Local-Agent-Preview-win-x64.zip
           retention-days: 30
+# Rebuild after the ChatGPT-first collapsible-sidebar layout update.
