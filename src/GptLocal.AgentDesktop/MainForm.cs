@@ -308,13 +308,14 @@ internal sealed class MainForm : Form
         SetStatus("正在执行…");
         try
         {
+            AppendLog("任务动作：" + DescribeTaskAction(pending));
             lastResult = await agent.RunAsync(pending, msg => MessageBox.Show(this, msg, "本地操作确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes, CancellationToken.None);
             lastResultTaskId = executingTaskId;
             resultBox.Text = lastResult;
             sendBack.Enabled = true;
             taskState.Text = "✓  任务已完成";
             taskState.ForeColor = Color.FromArgb(116, 205, 157);
-            AppendLog("任务执行完成，结果已生成");
+            AppendLog("任务执行完成，结果摘要：" + SummarizeTaskResult(lastResult));
             SetStatus("执行完成 · 可以回传 ChatGPT");
         }
         catch (Exception ex)
@@ -342,6 +343,49 @@ internal sealed class MainForm : Form
                 run.Enabled = false;
             }
         }
+    }
+
+    private static string DescribeTaskAction(JsonObject task)
+    {
+        string type = task["type"]?.GetValue<string>() ?? "unknown";
+        if (type is "click" or "double_click")
+            return $"{type}; window={task["window_title"]?.GetValue<string>()}; x={task["x"]}; y={task["y"]}; button={task["button"] ?? "left"}";
+        if (type == "type_text")
+            return $"type_text; window={task["window_title"]?.GetValue<string>()}; characters={(task["text"]?.GetValue<string>() ?? "").Length}";
+        if (type == "press_key_combo")
+            return $"press_key_combo; window={task["window_title"]?.GetValue<string>()}; keys={task["keys"]}";
+        if (type == "activate_window")
+            return $"activate_window; window={task["window_title"]?.GetValue<string>()}";
+        if (type == "move_mouse")
+            return $"move_mouse; x={task["x"]}; y={task["y"]}";
+        if (type == "scroll")
+            return $"scroll; x={task["x"]}; y={task["y"]}; delta={task["delta"]}";
+        if (type == "drag")
+            return $"drag; from=({task["from_x"]},{task["from_y"]}); to=({task["to_x"]},{task["to_y"]})";
+        if (type is "write_file" or "read_file" or "list_directory")
+            return $"{type}; path={task["path"]}";
+        return type;
+    }
+
+    private static string SummarizeTaskResult(string? result)
+    {
+        if (string.IsNullOrWhiteSpace(result)) return "无返回内容";
+        try
+        {
+            var node = JsonNode.Parse(result) as JsonObject;
+            if (node is not null)
+            {
+                string state = node["ok"]?.GetValue<bool>() == true ? "成功" :
+                    node["ok"]?.GetValue<bool>() == false ? "未成功" : "已返回";
+                string detail = node["result"]?.GetValue<string>() ??
+                    node["message"]?.GetValue<string>() ??
+                    node["code"]?.GetValue<string>() ?? "";
+                if (detail.Length > 180) detail = detail[..180] + "…";
+                return state + (detail.Length == 0 ? "" : "：" + detail);
+            }
+        }
+        catch { }
+        return result.Length > 180 ? result[..180] + "…" : result;
     }
 
     private void ShowPendingTask(string label)
