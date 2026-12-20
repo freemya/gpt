@@ -342,7 +342,7 @@ internal sealed class MainForm : Form
     private async Task ReturnResult(bool send)
     {
         if (string.IsNullOrWhiteSpace(lastResult) || web.CoreWebView2 is null) return;
-        string payload = "本地小助手执行结果（真实返回信息）：\n" + lastResult;
+        string payload = "本地小助手执行结果（任务编号：" + (lastResultTaskId ?? "unknown") + "）：\n" + lastResult;
         string json = JsonSerializer.Serialize(payload);
         string script = @"(()=>{const text=" + json + @";const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);if(!ed)return 'NO_EDITOR';ed.focus();if(ed.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ed,text);ed.dispatchEvent(new Event('input',{bubbles:true}));}else{document.execCommand('insertText',false,text);ed.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}if(" + (send ? "true" : "false") + @"){setTimeout(()=>{const b=Array.from(document.querySelectorAll('button')).find(x=>x.getClientRects().length&&(x.getAttribute('data-testid')==='send-button'||/send message|发送消息/i.test(x.getAttribute('aria-label')||'')));if(b&&!b.disabled)b.click();},300);}return 'OK';})();";
         string outcome = await web.CoreWebView2.ExecuteScriptAsync(script);
