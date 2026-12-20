@@ -81,10 +81,18 @@ internal sealed class MainForm : Form
             using var d = new FolderBrowserDialog { SelectedPath = agent.Root, Description = "选择本地助手允许访问的工作目录" };
             if (d.ShowDialog(this) == DialogResult.OK)
             {
-                agent.SetRoot(d.SelectedPath);
-                rootLabel.Text = agent.Root;
-                AppendLog("工作目录已切换：" + agent.Root);
-                SetStatus("工作目录已更新");
+                try
+                {
+                    agent.SetRoot(d.SelectedPath);
+                    rootLabel.Text = agent.Root;
+                    AppendLog("工作目录已切换：" + agent.Root);
+                    SetStatus("工作目录已更新");
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ex.Message, "工作目录未更改", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    SetStatus("工作目录选择被安全策略拒绝");
+                }
             }
         };
         run.Click += async (_, _) => await ExecutePending();
