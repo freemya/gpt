@@ -1,4 +1,4 @@
-name: Build portable Windows desktop
+name: Build portable Windows desktop # rebuild online assistant
 
 on:
   push:
