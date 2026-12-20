@@ -43,9 +43,10 @@ internal sealed class PersistentLog : IDisposable
                 throw new IOException("此前的日志刷新失败，日志保存目前不可靠。", pendingFlushError);
 
             string line = $"{DateTimeOffset.Now:yyyy-MM-dd'T'HH:mm:ss.fffzzz}\t{(durable ? "EVENT" : "INFO")}\t{Sanitize(message)}";
-            EnsureWriter(Utf8NoBom.GetByteCount(line) + 1);
+            int lineBytes = Utf8NoBom.GetByteCount(line) + Environment.NewLine.Length;
+            EnsureWriter(lineBytes);
             writer!.WriteLine(line);
-            activeBytes += Utf8NoBom.GetByteCount(line) + 1;
+            activeBytes += lineBytes;
             dirty = true;
             if (durable) FlushCore(true);
         }
