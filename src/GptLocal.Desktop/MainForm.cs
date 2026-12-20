@@ -4,18 +4,23 @@ namespace GptLocal.Desktop;
 
 public sealed class MainForm : Form
 {
-    private readonly TextBox _apiKey = new() { Width = 300, UseSystemPasswordChar = true, PlaceholderText = "粘贴 OpenAI API Key（保存在 Windows 凭据管理器）" };
-    private readonly TextBox _model = new() { Width = 170, Text = "gpt-6.2-sol" };
+    private readonly ComboBox _provider = new() { Width = 140, DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly TextBox _endpoint = new() { Width = 250, Text = "http://localhost:11434" };
+    private readonly TextBox _model = new() { Width = 180, Text = "qwen3.8:27b" };
+    private readonly TextBox _apiKey = new() { Width = 260, UseSystemPasswordChar = true, PlaceholderText = "OpenAI API Key（安全保存）" };
     private readonly RichTextBox _chat = new() { Dock = DockStyle.Fill, ReadOnly = true, BackColor = Color.FromArgb(25, 28, 34), ForeColor = Color.Gainsboro, Font = new Font("Microsoft YaHei UI", 10), BorderStyle = BorderStyle.None };
     private readonly TextBox _prompt = new() { Dock = DockStyle.Fill, Multiline = true, Height = 82, Font = new Font("Microsoft YaHei UI", 10), PlaceholderText = "直接用中文告诉助手要做什么……（Enter 发送，Shift+Enter 换行）" };
     private readonly Button _send = new() { Text = "发送", Width = 100, Height = 44 };
     private readonly Button _saveKey = new() { Text = "保存 API Key", Width = 110 };
     private readonly Button _newChat = new() { Text = "新建对话", Width = 100 };
     private readonly Button _stop = new() { Text = "停止", Width = 80 };
-    private readonly Label _status = new() { AutoSize = true, ForeColor = Color.LightGreen, Padding = new Padding(8, 7, 0, 0), Text = "在线模式" };
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(3) };
+    private readonly Label _status = new() { AutoSize = true, ForeColor = Color.LightGreen, Padding = new Padding(8, 7, 0, 0), Text = "Ollama 本地模式" };
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(5) };
+    private readonly List<JsonObject> _ollamaHistory = new();
     private string? _previousResponseId;
     private CancellationTokenSource? _requestCts;
+
+    private bool IsOllama => _provider.SelectedIndex == 0;
 
     public MainForm()
     {
@@ -28,14 +33,26 @@ public sealed class MainForm : Form
 
         try { _apiKey.Text = CredentialStore.Read("GPTLocalDesktop/OpenAI") ?? ""; } catch { }
 
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 58, Padding = new Padding(12, 10, 8, 4), BackColor = Color.FromArgb(45, 50, 60), WrapContents = false };
-        top.Controls.Add(new Label { Text = "在线模型", AutoSize = true, Padding = new Padding(0, 8, 0, 0) });
-        top.Controls.Add(_model);
-        top.Controls.Add(_apiKey);
-        top.Controls.Add(_saveKey);
-        top.Controls.Add(_newChat);
-        top.Controls.Add(_stop);
-        top.Controls.Add(_status);
+        _provider.Items.AddRange(new object[] { "Ollama 本地", "OpenAI 在线" });
+        _provider.SelectedIndex = 0;
+
+        var top = new Panel { Dock = DockStyle.Top, Height = 98, BackColor = Color.FromArgb(45, 50, 60) };
+        var row1 = new FlowLayoutPanel { Location = new Point(12, 10), Size = new Size(1120, 36), WrapContents = false };
+        row1.Controls.Add(new Label { Text = "AI 模式", AutoSize = true, Padding = new Padding(0, 8, 0, 0) });
+        row1.Controls.Add(_provider);
+        row1.Controls.Add(new Label { Text = "Ollama 地址", AutoSize = true, Padding = new Padding(10, 8, 0, 0), Name = "endpointLabel" });
+        row1.Controls.Add(_endpoint);
+        row1.Controls.Add(new Label { Text = "模型", AutoSize = true, Padding = new Padding(10, 8, 0, 0) });
+        row1.Controls.Add(_model);
+
+        var row2 = new FlowLayoutPanel { Location = new Point(12, 54), Size = new Size(1120, 36), WrapContents = false };
+        row2.Controls.Add(_apiKey);
+        row2.Controls.Add(_saveKey);
+        row2.Controls.Add(_newChat);
+        row2.Controls.Add(_stop);
+        row2.Controls.Add(_status);
+        top.Controls.Add(row1);
+        top.Controls.Add(row2);
 
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 116, Padding = new Padding(12), BackColor = Color.FromArgb(45, 50, 60) };
         var sendPanel = new Panel { Dock = DockStyle.Right, Width = 116, Padding = new Padding(8) };
@@ -48,8 +65,15 @@ public sealed class MainForm : Form
         Controls.Add(bottom);
         Controls.Add(top);
 
+        _provider.SelectedIndexChanged += (_, _) => UpdateProviderUi();
+        UpdateProviderUi();
         _saveKey.Click += (_, _) => SaveApiKey();
-        _newChat.Click += (_, _) => { _previousResponseId = null; AddLine("系统", "已新建对话，上下文已重置。"); };
+        _newChat.Click += (_, _) =>
+        {
+            _previousResponseId = null;
+            _ollamaHistory.Clear();
+            AddLine("系统", "已新建对话，上下文已重置。");
+        };
         _stop.Click += (_, _) => _requestCts?.Cancel();
         _send.Click += async (_, _) => await SendAsync();
         _prompt.KeyDown += async (_, e) =>
@@ -57,7 +81,23 @@ public sealed class MainForm : Form
             if (e.KeyCode == Keys.Enter && !e.Shift) { e.SuppressKeyPress = true; await SendAsync(); }
         };
 
-        AddLine("系统", "联网电脑助手已启动。先保存 OpenAI API Key，然后直接输入中文指令。支持在线模型对话、网页搜索、屏幕截图视觉分析，以及本机窗口、鼠标和键盘操作。电脑操作会在执行前征求确认。");
+        AddLine("系统", "助手已启动。默认使用 Ollama 本地模式，不需要 OpenAI API 额度。选择“OpenAI 在线”可切换在线模式。两种模式共用屏幕截图、Windows 控制和联网搜索工具；工具调用能力取决于所选本地模型。");
+    }
+
+    private void UpdateProviderUi()
+    {
+        bool local = IsOllama;
+        _endpoint.Visible = local;
+        _apiKey.Visible = !local;
+        _saveKey.Visible = !local;
+        foreach (Control c in _endpoint.Parent!.Controls)
+            if (c is Label l && l.Name == "endpointLabel") l.Visible = local;
+
+        if (local && string.IsNullOrWhiteSpace(_model.Text) || local && _model.Text == "gpt-6.2-sol")
+            _model.Text = "qwen3.8:27b";
+        if (!local && (_model.Text == "qwen3.8:27b" || string.IsNullOrWhiteSpace(_model.Text)))
+            _model.Text = "gpt-6.2-sol";
+        _status.Text = local ? "Ollama 本地模式" : "OpenAI 在线模式";
     }
 
     private void SaveApiKey()
@@ -96,29 +136,44 @@ public sealed class MainForm : Form
     private async Task SendAsync()
     {
         var prompt = _prompt.Text.Trim();
-        if (prompt.Length == 0) return;
-        string apiKey;
-        try { apiKey = GetApiKey(); }
-        catch (Exception ex) { AddLine("错误", ex.Message); return; }
-        if (string.IsNullOrWhiteSpace(apiKey))
+        if (prompt.Length == 0 || !_send.Enabled) return;
+
+        string apiKey = "";
+        if (!IsOllama)
         {
-            MessageBox.Show(this, "请先粘贴 OpenAI API Key 并点击“保存 API Key”。", "尚未配置在线模型", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
+            try { apiKey = GetApiKey(); }
+            catch (Exception ex) { AddLine("错误", ex.Message); return; }
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                MessageBox.Show(this, "请先填写 OpenAI API Key 并点击“保存 API Key”。", "尚未配置在线模型", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
         }
 
         _prompt.Clear();
         AddLine("你", prompt);
         _send.Enabled = false;
         _requestCts = new CancellationTokenSource();
-        _status.Text = "正在连接在线模型…";
+        _status.Text = IsOllama ? "正在连接本地 Ollama…" : "正在连接 OpenAI…";
         try
         {
-            var client = new ResponsesApiClient(_http, apiKey, _model.Text.Trim());
-            var result = await client.RunTurnAsync(prompt, _previousResponseId, ExecuteToolAsync,
-                text => BeginInvoke(new Action(() => AddLine("电脑", text))), _requestCts.Token);
-            _previousResponseId = result.ResponseId;
-            AddLine("GPT", result.Answer);
-            _status.Text = "已连接";
+            if (IsOllama)
+            {
+                var client = new OllamaApiClient(_http, _endpoint.Text.Trim(), _model.Text.Trim());
+                var answer = await client.RunTurnAsync(prompt, _ollamaHistory, ExecuteToolAsync,
+                    text => BeginInvoke(new Action(() => AddLine("电脑", text))), _requestCts.Token);
+                AddLine("GPT", answer);
+                _status.Text = "本地模型已连接";
+            }
+            else
+            {
+                var client = new ResponsesApiClient(_http, apiKey, _model.Text.Trim());
+                var result = await client.RunTurnAsync(prompt, _previousResponseId, ExecuteToolAsync,
+                    text => BeginInvoke(new Action(() => AddLine("电脑", text))), _requestCts.Token);
+                _previousResponseId = result.ResponseId;
+                AddLine("GPT", result.Answer);
+                _status.Text = "在线模型已连接";
+            }
         }
         catch (OperationCanceledException) { AddLine("系统", "已停止当前请求。"); _status.Text = "已停止"; }
         catch (Exception ex) { AddLine("错误", ex.Message); _status.Text = "连接失败"; }
@@ -131,13 +186,16 @@ public sealed class MainForm : Form
         int I(string key) => args[key]?.GetValue<int>() ?? 0;
         switch (name)
         {
+            case "web_search":
+                return JsonValue.Create(await WebSearchService.SearchAsync(_http, S("query"), cancellationToken))!;
             case "capture_screen":
             {
                 var shot = WindowsControl.CaptureScreenBytes();
-                var base64 = Convert.ToBase64String(shot);
-                return new JsonArray(
-                    new JsonObject { ["type"] = "input_text", ["text"] = "当前 Windows 桌面截图。请根据图像判断实际屏幕内容。" },
-                    new JsonObject { ["type"] = "input_image", ["image_url"] = "data:image/png;base64," + base64, ["detail"] = "original" });
+                return new JsonObject
+                {
+                    ["text"] = "当前 Windows 桌面截图。请根据图像判断实际屏幕内容。",
+                    ["image_base64"] = Convert.ToBase64String(shot)
+                };
             }
             case "list_windows": return JsonValue.Create(WindowsControl.ListWindows())!;
             case "list_processes": return JsonValue.Create(WindowsControl.ListProcesses())!;

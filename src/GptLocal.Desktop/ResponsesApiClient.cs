@@ -76,11 +76,18 @@ internal sealed class ResponsesApiClient
                 try { result = await executeTool(name, args, cancellationToken); }
                 catch (Exception ex) { result = JsonValue.Create("工具执行失败：" + ex.Message)!; }
 
+                JsonNode toolOutput = result;
+                if (result is JsonObject image && image["image_base64"] is JsonValue imageValue)
+                {
+                    toolOutput = new JsonArray(
+                        new JsonObject { ["type"] = "input_text", ["text"] = image["text"]?.GetValue<string>() ?? "桌面截图" },
+                        new JsonObject { ["type"] = "input_image", ["image_url"] = "data:image/png;base64," + imageValue.GetValue<string>(), ["detail"] = "original" });
+                }
                 toolOutputs.Add(new JsonObject
                 {
                     ["type"] = "function_call_output",
                     ["call_id"] = callId,
-                    ["output"] = result.DeepClone()
+                    ["output"] = toolOutput.DeepClone()
                 });
             }
             previous = responseId ?? throw new InvalidOperationException("响应缺少 id，无法继续工具调用。");
@@ -109,8 +116,7 @@ internal sealed class ResponsesApiClient
         var parts = new List<string>();
         foreach (var item in output.OfType<JsonObject>())
         {
-            if (item["type"]?.GetValue<string>() != "message") continue;
-            if (item["content"] is not JsonArray content) continue;
+            if (item["type"]?.GetValue<string>() != "message" || item["content"] is not JsonArray content) continue;
             foreach (var block in content.OfType<JsonObject>())
                 if (block["type"]?.GetValue<string>() == "output_text" && block["text"] is JsonValue text)
                     parts.Add(text.GetValue<string>());
@@ -120,11 +126,7 @@ internal sealed class ResponsesApiClient
 
     private static string ExtractError(string raw)
     {
-        try
-        {
-            var node = JsonNode.Parse(raw);
-            return node?["error"]?["message"]?.GetValue<string>() ?? raw;
-        }
+        try { return JsonNode.Parse(raw)?["error"]?["message"]?.GetValue<string>() ?? raw; }
         catch { return raw; }
     }
 }
