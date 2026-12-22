@@ -337,12 +337,13 @@ internal sealed partial class MainForm : Form
                     await web.CoreWebView2.ExecuteScriptAsync(Observer);
                     SetStatus("ChatGPT 已连接 · 等待本地任务");
                 }
-                else SetStatus("网页加载失败：" + e.WebErrorStatus);
+                else { lastErrorDetail = DateTimeOffset.Now.ToString("O") + Environment.NewLine + "网页加载失败：" + e.WebErrorStatus; SetStatus("网页加载失败：" + e.WebErrorStatus); }
             };
             web.Source = new Uri("https://chatgpt.com/");
         }
         catch (Exception ex)
         {
+            lastErrorDetail = DateTimeOffset.Now.ToString("O") + Environment.NewLine + ex;
             SetStatus("WebView2 初始化失败：" + ex.Message);
             MessageBox.Show(this, "需要 Microsoft Edge WebView2 Runtime。\n" + ex.Message, "初始化失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
@@ -378,6 +379,7 @@ internal sealed partial class MainForm : Form
             if (messageKind == "observer-error")
             {
                 string error = m?["message"]?.GetValue<string>() ?? "未知错误";
+                lastErrorDetail = DateTimeOffset.Now.ToString("O") + Environment.NewLine + "网页监听器错误：" + error;
                 AppendLog("网页监听器错误：" + error);
                 SetStatus("网页监听器异常：" + error);
                 return;
@@ -435,7 +437,7 @@ internal sealed partial class MainForm : Form
             SetStatus(queuedTasks.Count > 0 ? "任务已接收并排队" : "已捕获 ChatGPT 本地任务");
             ScheduleAutoRun();
         }
-        catch (Exception ex) { SetStatus("任务解析失败：" + ex.Message); }
+        catch (Exception ex) { lastErrorDetail = DateTimeOffset.Now.ToString("O") + Environment.NewLine + ex; SetStatus("任务解析失败：" + ex.Message); }
     }
 
     private Task StartExecution()
