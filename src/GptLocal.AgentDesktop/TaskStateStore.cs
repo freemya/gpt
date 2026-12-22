@@ -39,13 +39,18 @@ internal sealed class TaskStateStore
 
     public bool Contains(string taskId)
     {
-        lock (gate) return records.ContainsKey(taskId);
+        lock (gate) return records.Keys.Any(id =>
+            string.Equals(id, taskId, StringComparison.OrdinalIgnoreCase));
     }
 
     public void SetState(string taskId, string state, string type)
     {
         lock (gate)
         {
+            if (Guid.TryParse(taskId, out Guid parsed)) taskId = parsed.ToString("D");
+            string? existingId = records.Keys.FirstOrDefault(id =>
+                string.Equals(id, taskId, StringComparison.OrdinalIgnoreCase));
+            if (existingId is not null) records.Remove(existingId);
             records[taskId] = new TaskStateRecord(state, type, DateTimeOffset.Now);
             if (records.Count > MaxRecords)
             {
