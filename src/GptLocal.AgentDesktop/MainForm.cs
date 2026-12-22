@@ -6,7 +6,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace GptLocal.AgentDesktop;
 
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
     private static readonly Color AppBg = Color.FromArgb(13, 16, 22);
     private static readonly Color PanelBg = Color.FromArgb(20, 24, 32);
@@ -299,7 +299,12 @@ internal sealed class MainForm : Form
         grid.Controls.Add(openLogs, 0, 12);
         grid.Controls.Add(MakeLabel("Ctrl + Shift + Space  ·  显示/隐藏控制台", Muted, 8), 0, 13);
         ApplyRounded(executionBar, 12);
-        consolePanel.Controls.Add(grid);
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var executionPage = new TabPage("执行") { BackColor = PanelBg, Padding = new Padding(3) };
+        executionPage.Controls.Add(grid);
+        tabs.TabPages.Add(executionPage);
+        tabs.TabPages.Add(BuildDiagnosticsPage());
+        consolePanel.Controls.Add(tabs);
         ApplyRounded(consolePanel, 18);
         ApplyRounded(taskBox, 12);
         ApplyRounded(resultBox, 12);
