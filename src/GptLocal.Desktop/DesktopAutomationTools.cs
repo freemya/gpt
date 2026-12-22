@@ -47,12 +47,16 @@ internal static class DesktopAutomationTools
         return $"已在 ({x},{y}) 滚动鼠标滚轮，增量 {delta}。";
     }
 
-    public static string Drag(int fromX, int fromY, int toX, int toY, string button)
+    public static string Drag(int fromX, int fromY, int toX, int toY, string button) =>
+        Drag(fromX, fromY, toX, toY, button, CancellationToken.None);
+
+    public static string Drag(int fromX, int fromY, int toX, int toY, string button, CancellationToken cancellationToken)
     {
         if (!InsideScreen(fromX, fromY) || !InsideScreen(toX, toY)) return "拖拽坐标超出屏幕范围。";
         bool right = button.Equals("right", StringComparison.OrdinalIgnoreCase);
         uint down = right ? MouseRightDown : MouseLeftDown;
         uint up = right ? MouseRightUp : MouseLeftUp;
+        cancellationToken.ThrowIfCancellationRequested();
         if (!SetCursorPos(fromX, fromY)) return "无法定位拖拽起点。";
         mouse_event(down, 0, 0, 0, 0);
         try
@@ -60,6 +64,7 @@ internal static class DesktopAutomationTools
             var steps = 12;
             for (var i = 1; i <= steps; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var x = fromX + (toX - fromX) * i / steps;
                 var y = fromY + (toY - fromY) * i / steps;
                 SetCursorPos(x, y);
