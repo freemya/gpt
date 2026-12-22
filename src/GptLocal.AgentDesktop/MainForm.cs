@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Drawing.Drawing2D;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -38,9 +39,10 @@ internal sealed class MainForm : Form
     private readonly Button choose = MakeButton("选择工作目录");
     private readonly Button sendBack = MakeButton("回传到 ChatGPT");
     private readonly Button toggleConsole = MakeButton("隐藏控制台");
-    private readonly Panel consolePanel = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(14) };
+    private readonly Panel consolePanel = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(14), Margin = new Padding(6) };
+    private readonly Panel webCard = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(6), Margin = new Padding(6) };
     private readonly TableLayoutPanel shell = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 1, RowCount = 2 };
-    private readonly TableLayoutPanel body = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 3, RowCount = 1 };
+    private readonly TableLayoutPanel body = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 3, RowCount = 1, Padding = new Padding(6) };
     private readonly ListBox projectList = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = PanelBg, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 9), IntegralHeight = false };
     private readonly string profile = LocalAgentService.WebViewProfilePath;
 
@@ -80,8 +82,12 @@ internal sealed class MainForm : Form
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 238));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 390));
-        body.Controls.Add(BuildSidebar(), 0, 0);
-        body.Controls.Add(web, 1, 0);
+        var sidebar = BuildSidebar();
+        sidebar.Margin = new Padding(6);
+        webCard.Controls.Add(web);
+        ApplyRounded(webCard, 18);
+        body.Controls.Add(sidebar, 0, 0);
+        body.Controls.Add(webCard, 1, 0);
         body.Controls.Add(consolePanel, 2, 0);
 
         toggleConsole.Click += (_, _) => ToggleConsole();
@@ -130,7 +136,8 @@ internal sealed class MainForm : Form
 
     private Control BuildTopBar()
     {
-        var bar = new Panel { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(18, 0, 14, 0) };
+        var bar = new Panel { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(18, 0, 14, 0), Margin = new Padding(8, 7, 8, 4) };
+        ApplyRounded(bar, 18);
         var brand = MakeLabel("✦  GPT LOCAL AGENT", Color.White, 11, true);
         brand.Dock = DockStyle.Left;
         brand.Width = 245;
@@ -153,6 +160,8 @@ internal sealed class MainForm : Form
     private Control BuildSidebar()
     {
         var panel = new Panel { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(14) };
+        ApplyRounded(panel, 18);
+        ApplyRounded(projectList, 12);
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = PanelBg };
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
@@ -236,7 +245,12 @@ internal sealed class MainForm : Form
         openLogs.Dock = DockStyle.Fill;
         grid.Controls.Add(openLogs, 0, 11);
         grid.Controls.Add(MakeLabel("Ctrl + Shift + Space  ·  显示/隐藏控制台", Muted, 8), 0, 12);
+        ApplyRounded(executionBar, 12);
         consolePanel.Controls.Add(grid);
+        ApplyRounded(consolePanel, 18);
+        ApplyRounded(taskBox, 12);
+        ApplyRounded(resultBox, 12);
+        ApplyRounded(logBox, 12);
     }
 
     private void ToggleConsole()
@@ -619,14 +633,14 @@ internal sealed class MainForm : Form
         Multiline = true, Dock = DockStyle.Fill, ReadOnly = true,
         ScrollBars = ScrollBars.Both, WordWrap = false,
         BackColor = Color.FromArgb(12, 15, 21), ForeColor = Color.FromArgb(205, 215, 228),
-        BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9)
+        BorderStyle = BorderStyle.None, Font = new Font("Consolas", 9)
     };
 
     private static void StyleOutput(TextBox box)
     {
         box.BackColor = Color.FromArgb(12, 15, 21);
         box.ForeColor = Color.FromArgb(205, 215, 228);
-        box.BorderStyle = BorderStyle.FixedSingle;
+        box.BorderStyle = BorderStyle.None;
     }
 
     private static Label MakeLabel(string text, Color color, float size = 9, bool bold = false) => new()
@@ -636,12 +650,39 @@ internal sealed class MainForm : Form
         TextAlign = ContentAlignment.MiddleLeft
     };
 
-    private static Button MakeButton(string text, bool primary = false) => new()
+    private static Button MakeButton(string text, bool primary = false)
     {
-        Text = text, Height = 34, AutoSize = false, FlatStyle = FlatStyle.Flat,
-        BackColor = primary ? Color.FromArgb(56, 104, 166) : Raised,
-        ForeColor = Color.White, Font = new Font("Segoe UI", 9, FontStyle.Bold),
-        FlatAppearance = { BorderColor = Border, BorderSize = 1 },
-        Cursor = Cursors.Hand
-    };
+        var button = new Button
+        {
+            Text = text, Height = 34, AutoSize = false, FlatStyle = FlatStyle.Flat,
+            BackColor = primary ? Color.FromArgb(56, 104, 166) : Raised,
+            ForeColor = Color.White, Font = new Font("Segoe UI", 9, FontStyle.Bold),
+            FlatAppearance = { BorderColor = Border, BorderSize = 1 },
+            Cursor = Cursors.Hand
+        };
+        ApplyRounded(button, 11);
+        return button;
+    }
+
+    private static void ApplyRounded(Control control, int radius)
+    {
+        void UpdateRegion()
+        {
+            if (control.Width < 2 || control.Height < 2) return;
+            int d = Math.Min(radius * 2, Math.Min(control.Width, control.Height));
+            using var path = new GraphicsPath();
+            path.AddArc(0, 0, d, d, 180, 90);
+            path.AddArc(control.Width - d, 0, d, d, 270, 90);
+            path.AddArc(control.Width - d, control.Height - d, d, d, 0, 90);
+            path.AddArc(0, control.Height - d, d, d, 90, 90);
+            path.CloseFigure();
+            var next = new Region(path);
+            var previous = control.Region;
+            control.Region = next;
+            previous?.Dispose();
+        }
+
+        control.Resize += (_, _) => UpdateRegion();
+        UpdateRegion();
+    }
 }
