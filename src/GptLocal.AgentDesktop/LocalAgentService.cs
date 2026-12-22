@@ -183,7 +183,10 @@ list_processes: 列出当前进程名称和 PID。
             if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
                 return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
 
+            string targetTitle = activation["已切换到窗口：".Length..];
             await Task.Delay(250, cancellationToken);
+            if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(targetTitle))
+                return JsonSerializer.Serialize(new { ok = false, code = "TARGET_WINDOW_LOST", message = "目标窗口在操作前失去前台，已停止输入。" });
             if (type == "type_text")
             {
                 string input = task["text"]?.GetValue<string>() ?? "";
@@ -194,14 +197,14 @@ list_processes: 列出当前进程名称和 PID。
                 {
                     ok = result.StartsWith("已输入 ", StringComparison.Ordinal),
                     code = result.StartsWith("已输入 ", StringComparison.Ordinal) ? null : "TEXT_INPUT_FAILED",
-                    result, target_window = title, characters = input.Length
+                    result, target_window = targetTitle, characters = input.Length
                 });
             }
             if (type == "press_key_combo")
             {
                 string keys = task["keys"]?.GetValue<string>() ?? "";
                 string result = GptLocal.Desktop.DesktopAutomationTools.PressKeyCombo(keys);
-                return JsonSerializer.Serialize(new { ok = result.StartsWith("已发送快捷键：", StringComparison.Ordinal), result, target_window = title, keys });
+                return JsonSerializer.Serialize(new { ok = result.StartsWith("已发送快捷键：", StringComparison.Ordinal), result, target_window = targetTitle, keys });
             }
 
             int x = task["x"]?.GetValue<int>() ?? -1;
@@ -218,9 +221,9 @@ list_processes: 列出当前进程名称和 PID。
                 string secondClick = GptLocal.Desktop.WindowsControl.Click(x, y, button);
                 bool doubleClickOk = firstClick.StartsWith("已执行", StringComparison.Ordinal) &&
                     secondClick.StartsWith("已执行", StringComparison.Ordinal);
-                return JsonSerializer.Serialize(new { ok = doubleClickOk, first = firstClick, second = secondClick, target_window = title, x, y, button });
+                return JsonSerializer.Serialize(new { ok = doubleClickOk, first = firstClick, second = secondClick, target_window = targetTitle, x, y, button });
             }
-            return JsonSerializer.Serialize(new { ok = firstClick.StartsWith("已执行", StringComparison.Ordinal), result = firstClick, target_window = title, x, y, button });
+            return JsonSerializer.Serialize(new { ok = firstClick.StartsWith("已执行", StringComparison.Ordinal), result = firstClick, target_window = targetTitle, x, y, button });
         }
 
         if (type == "auto_click")
@@ -233,7 +236,10 @@ list_processes: 列出当前进程名称和 PID。
             if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
                 return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
 
+            string targetTitle = activation["已切换到窗口：".Length..];
             await Task.Delay(250, cancellationToken);
+            if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(targetTitle))
+                return JsonSerializer.Serialize(new { ok = false, code = "TARGET_WINDOW_LOST", message = "自动点击目标窗口在启动前失去前台。" });
             int x = task["x"]?.GetValue<int>() ?? -1;
             int y = task["y"]?.GetValue<int>() ?? -1;
             int intervalMs = task["interval_ms"]?.GetValue<int>() ?? 1000;
@@ -257,7 +263,7 @@ list_processes: 列出当前进程名称和 PID。
                         await waitIfPaused(cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(title))
+                    if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(targetTitle))
                         return JsonSerializer.Serialize(new
                         {
                             ok = false, code = "TARGET_WINDOW_LOST",
@@ -277,7 +283,7 @@ list_processes: 列出当前进程名称和 PID。
                     if (mode == "double")
                     {
                         await Task.Delay(120, cancellationToken);
-                        if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(title))
+                        if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(targetTitle))
                             return JsonSerializer.Serialize(new
                             {
                                 ok = false, code = "TARGET_WINDOW_LOST",
@@ -324,8 +330,11 @@ list_processes: 列出当前进程名称和 PID。
             string activation = GptLocal.Desktop.WindowsControl.ActivateWindow(title);
             if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
                 return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
+            string targetTitle = activation["已切换到窗口：".Length..];
             await Task.Delay(250, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(targetTitle))
+                return JsonSerializer.Serialize(new { ok = false, code = "TARGET_WINDOW_LOST", message = "目标窗口在操作前失去前台。" });
             int x = task["x"]?.GetValue<int>() ?? -1;
             int y = task["y"]?.GetValue<int>() ?? -1;
             string result = GptLocal.Desktop.DesktopAutomationTools.MoveMouse(x, y);
@@ -340,8 +349,11 @@ list_processes: 列出当前进程名称和 PID。
             string activation = GptLocal.Desktop.WindowsControl.ActivateWindow(title);
             if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
                 return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
+            string targetTitle = activation["已切换到窗口：".Length..];
             await Task.Delay(250, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(targetTitle))
+                return JsonSerializer.Serialize(new { ok = false, code = "TARGET_WINDOW_LOST", message = "目标窗口在操作前失去前台。" });
             int x = task["x"]?.GetValue<int>() ?? -1;
             int y = task["y"]?.GetValue<int>() ?? -1;
             int delta = task["delta"]?.GetValue<int>() ?? 0;
@@ -357,8 +369,11 @@ list_processes: 列出当前进程名称和 PID。
             string activation = GptLocal.Desktop.WindowsControl.ActivateWindow(title);
             if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
                 return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
+            string targetTitle = activation["已切换到窗口：".Length..];
             await Task.Delay(250, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(targetTitle))
+                return JsonSerializer.Serialize(new { ok = false, code = "TARGET_WINDOW_LOST", message = "目标窗口在操作前失去前台。" });
             int fromX = task["from_x"]?.GetValue<int>() ?? -1;
             int fromY = task["from_y"]?.GetValue<int>() ?? -1;
             int toX = task["to_x"]?.GetValue<int>() ?? -1;
