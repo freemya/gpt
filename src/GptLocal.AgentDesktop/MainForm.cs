@@ -46,6 +46,7 @@ internal sealed partial class MainForm : Form
     private readonly Button choose = MakeButton("选择工作目录");
     private readonly Button sendBack = MakeButton("回传到 ChatGPT");
     private readonly Button toggleConsole = MakeButton("隐藏控制台");
+    private readonly Button localAssistant = MakeButton("✦ 本地助手", true);
     private readonly Panel consolePanel = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(14), Margin = new Padding(6) };
     private readonly Panel webCard = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(6), Margin = new Padding(6) };
     private readonly TableLayoutPanel shell = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 1, RowCount = 2 };
@@ -61,7 +62,6 @@ internal sealed partial class MainForm : Form
     private bool consoleVisible = true;
     private readonly HashSet<string> receivedTaskIds = new(StringComparer.Ordinal);
 
-    private const string AssistantLauncher = @"(()=>{const id='gpt-local-agent-launcher';const install=()=>{if(!document.body||document.getElementById(id))return;const b=document.createElement('button');b.id=id;b.type='button';b.textContent='✦ 本地助手';b.title='显示或隐藏本地执行控制台（Ctrl+Shift+Space）';b.style.cssText='position:fixed;right:22px;bottom:22px;z-index:2147483647;border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:11px 16px;background:linear-gradient(135deg,#343541,#202123);color:#fff;font:600 13px Segoe UI,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.32);cursor:pointer';b.onclick=()=>window.chrome.webview.postMessage({kind:'toggle-assistant'});document.body.appendChild(b);};install();new MutationObserver(install).observe(document.documentElement,{childList:true,subtree:true});})();";
     private const string Observer = @"(()=>{try{if(window.__gptAgentObserver){window.chrome.webview.postMessage({kind:'observer-ready',detail:'already-installed'});return;}window.__gptAgentObserver=true;const seenIds=new Set();let queued=false;let lastCount=-1;let scanCount=0;const report=(kind,extra={})=>{try{window.chrome.webview.postMessage(Object.assign({kind},extra));}catch{}};const scan=()=>{queued=false;scanCount++;const blocks=[...document.querySelectorAll('[data-message-author-role=assistant] pre')];if(blocks.length!==lastCount){lastCount=blocks.length;report('observer-status',{assistantBlocks:blocks.length,scanCount});}for(const pre of blocks){const el=pre.querySelector('code')||pre;const raw=(el.innerText||el.textContent||'').trim();if(!raw)continue;let task;try{task=JSON.parse(raw);}catch{continue;}if(!task||task.protocol!=='gpt-local-agent'||task.version!==1||typeof task.task_id!=='string'||typeof task.type!=='string')continue;const id=task.task_id.trim();if(!id||seenIds.has(id))continue;try{window.chrome.webview.postMessage({kind:'local-agent-task',task});seenIds.add(id);if(seenIds.size>500)seenIds.delete(seenIds.values().next().value);report('observer-captured',{taskId:id,type:task.type});}catch(error){report('observer-error',{message:String(error)});}}};const schedule=()=>{if(queued)return;queued=true;Promise.resolve().then(scan);};const observer=new MutationObserver(schedule);if(!document.documentElement){report('observer-error',{message:'documentElement not available'});return;}observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true});report('observer-ready',{detail:'assistant-only observer installed'});schedule();window.addEventListener('pageshow',schedule);window.addEventListener('focus',schedule); }catch(error){try{window.chrome.webview.postMessage({kind:'observer-error',message:String(error)});}catch{}}})();";
 
     public MainForm()
@@ -98,6 +98,7 @@ internal sealed partial class MainForm : Form
         body.Controls.Add(consolePanel, 2, 0);
 
         toggleConsole.Click += (_, _) => ToggleConsole();
+        localAssistant.Click += (_, _) => ToggleConsole();
         copy.Click += (_, _) =>
         {
             Clipboard.SetText(agent.Protocol);
@@ -165,7 +166,9 @@ internal sealed partial class MainForm : Form
         brand.Width = 245;
         var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 470, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = PanelBg, Padding = new Padding(0, 9, 0, 0) };
         toggleConsole.Width = 142;
+        localAssistant.Width = 112;
         right.Controls.Add(toggleConsole);
+        right.Controls.Add(localAssistant);
         var live = MakeLabel("●  CHATGPT WEB", Color.FromArgb(116, 205, 157), 9, true);
         live.TextAlign = ContentAlignment.MiddleRight;
         live.Width = 140;
@@ -333,7 +336,6 @@ internal sealed partial class MainForm : Form
             {
                 if (e.IsSuccess)
                 {
-                    await web.CoreWebView2.ExecuteScriptAsync(AssistantLauncher);
                     await web.CoreWebView2.ExecuteScriptAsync(Observer);
                     SetStatus("ChatGPT 已连接 · 等待本地任务");
                 }
@@ -354,7 +356,6 @@ internal sealed partial class MainForm : Form
         try
         {
             var m = JsonNode.Parse(e.WebMessageAsJson) as JsonObject;
-            if (m?["kind"]?.GetValue<string>() == "toggle-assistant") { ToggleConsole(); return; }
             string? messageKind = m?["kind"]?.GetValue<string>();
             if (messageKind == "observer-ready")
             {
