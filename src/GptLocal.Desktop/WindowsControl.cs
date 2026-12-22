@@ -13,6 +13,7 @@ internal static class WindowsControl
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint hWnd, StringBuilder text, int count);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hWnd, out uint processId);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hWnd);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint hWnd, int command);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, nuint extraInfo);
@@ -55,6 +56,15 @@ internal static class WindowsControl
         if (found == 0) return $"没有找到标题包含“{titlePart}”的窗口。";
         ShowWindow(found, SwRestore);
         return SetForegroundWindow(found) ? $"已切换到窗口：{foundTitle}" : $"找到了窗口“{foundTitle}”，但 Windows 未允许切换前台。";
+    }
+
+    public static bool IsForegroundWindow(string titlePart)
+    {
+        nint foreground = GetForegroundWindow();
+        if (foreground == 0) return false;
+        var title = new StringBuilder(512);
+        GetWindowText(foreground, title, title.Capacity);
+        return title.ToString().Contains(titlePart, StringComparison.OrdinalIgnoreCase);
     }
 
     public static string LaunchApp(string fileName)
