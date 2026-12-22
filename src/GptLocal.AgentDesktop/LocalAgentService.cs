@@ -186,7 +186,13 @@ list_processes: 列出当前进程名称和 PID。
             if (type == "type_text")
             {
                 string input = task["text"]?.GetValue<string>() ?? "";
-                return JsonSerializer.Serialize(new { ok = !string.IsNullOrEmpty(input), result = GptLocal.Desktop.WindowsControl.TypeText(input) });
+                string result = GptLocal.Desktop.WindowsControl.TypeText(input);
+                return JsonSerializer.Serialize(new
+                {
+                    ok = result.StartsWith("已输入 ", StringComparison.Ordinal),
+                    code = result.StartsWith("已输入 ", StringComparison.Ordinal) ? null : "TEXT_INPUT_FAILED",
+                    result, target_window = title, characters = input.Length
+                });
             }
             if (type == "press_key_combo")
             {
@@ -207,7 +213,9 @@ list_processes: 列出当前进程名称和 PID。
             {
                 await Task.Delay(120, cancellationToken);
                 string secondClick = GptLocal.Desktop.WindowsControl.Click(x, y, button);
-                return JsonSerializer.Serialize(new { ok = secondClick.StartsWith("已执行", StringComparison.Ordinal), first = firstClick, second = secondClick, target_window = title, x, y, button });
+                bool doubleClickOk = firstClick.StartsWith("已执行", StringComparison.Ordinal) &&
+                    secondClick.StartsWith("已执行", StringComparison.Ordinal);
+                return JsonSerializer.Serialize(new { ok = doubleClickOk, first = firstClick, second = secondClick, target_window = title, x, y, button });
             }
             return JsonSerializer.Serialize(new { ok = firstClick.StartsWith("已执行", StringComparison.Ordinal), result = firstClick, target_window = title, x, y, button });
         }
