@@ -64,7 +64,7 @@ internal static class WindowsControl
         if (foreground == 0) return false;
         var title = new StringBuilder(512);
         GetWindowText(foreground, title, title.Capacity);
-        return title.ToString().Contains(titlePart, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(title.ToString(), titlePart, StringComparison.OrdinalIgnoreCase);
     }
 
     public static string LaunchApp(string fileName)
