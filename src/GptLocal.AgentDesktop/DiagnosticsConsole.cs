@@ -53,7 +53,7 @@ internal sealed partial class MainForm
         clipboardPreviewBox.Font = new Font("Consolas", 8);
         grid.Controls.Add(clipboardPreviewBox, 0, 7);
         grid.Controls.Add(MakeLabel("剪贴板内容只预览和校验，不会自动执行或入队。", Muted, 8), 0, 8);
-        grid.Controls.Add(MakeLabel("命令：help / status / doctor / webview / observer / queue / last-error / logs / version", Muted, 7), 0, 9);
+        grid.Controls.Add(MakeLabel("命令：help / status / doctor / webview / observer / dom / queue / last-error / logs / version", Muted, 7), 0, 9);
         page.Controls.Add(grid);
         ApplyRounded(diagnosticCommandBox, 8);
         ApplyRounded(diagnosticOutputBox, 10);
@@ -93,7 +93,7 @@ internal sealed partial class MainForm
                 switch (command)
                 {
                     case "help":
-                        stdout = "可用命令：\r\nhelp        显示帮助\r\nstatus      应用与任务状态\r\ndoctor      综合自检\r\nwebview     网页连接状态\r\nobserver    ChatGPT 监听器与 DOM 统计\r\nqueue       当前任务队列\r\nlast-error  最近一次错误\r\nlogs        最近日志\r\nversion     程序版本\r\n\r\n命令只读取本地状态，不执行系统命令。";
+                        stdout = "可用命令：\r\nhelp        显示帮助\r\nstatus      应用与任务状态\r\ndoctor      综合自检\r\nwebview     网页连接状态\r\nobserver    ChatGPT 监听器与 DOM 统计\r\nqueue       当前任务队列\r\nlast-error  最近一次错误\r\nlogs        最近日志\r\nversion     程序版本\r\ndom         页面消息节点结构（不读取消息正文）\r\n\r\n命令只读取本地状态，不执行系统命令。";
                         break;
                     case "status":
                         stdout = $"程序：运行中\r\n工作目录：{agent.Root}\r\nWebView2：{(web.CoreWebView2 is null ? "未初始化" : "已初始化")}\r\n自动运行：{(autoRunEnabled ? "开启" : "关闭")}\r\n队列暂停：{queuePaused}\r\n正在执行：{isExecuting}\r\n待执行任务：{(pending is null ? 0 : 1)}\r\n排队任务：{queuedTasks.Count}\r\n剪贴板读取授权：{allowClipboardRead.Checked}";
@@ -118,6 +118,10 @@ internal sealed partial class MainForm
                     case "observer":
                         if (web.CoreWebView2 is null) { exitCode = 6; stderr = "WebView2 尚未初始化。"; break; }
                         stdout = await web.CoreWebView2.ExecuteScriptAsync(@"JSON.stringify({installed:!!window.__gptAgentObserver,assistantRoleNodes:document.querySelectorAll('[data-message-author-role=""assistant""]').length,assistantPre:document.querySelectorAll('[data-message-author-role=""assistant""] pre').length,allPre:document.querySelectorAll('pre').length,mainNodes:document.querySelectorAll('main').length,bodyReady:!!document.body,url:location.href})");
+                        break;
+                    case "dom":
+                        if (web.CoreWebView2 is null) { exitCode = 6; stderr = "WebView2 尚未初始化。"; break; }
+                        stdout = await web.CoreWebView2.ExecuteScriptAsync(@"JSON.stringify((()=>{const attrs=e=>({tag:e.tagName,id:e.id||'',className:typeof e.className==='string'?e.className.slice(0,160):'',testid:e.getAttribute('data-testid'),role:e.getAttribute('role'),author:e.getAttribute('data-message-author-role'),aria:e.getAttribute('aria-label')});const pres=[...document.querySelectorAll('pre')].slice(-12).map((p,i)=>{let a=p,anc=[];for(let n=0;n<7&&a;n++,a=a.parentElement)anc.push(attrs(a));return {index:i,ancestors:anc};});const roleNodes=[...document.querySelectorAll('[data-message-author-role]')].slice(-20).map(attrs);const testNodes=[...document.querySelectorAll('[data-testid*=""conversation-turn""]')].slice(-20).map(attrs);return {url:location.href,readyState:document.readyState,mainCount:document.querySelectorAll('main').length,preCount:document.querySelectorAll('pre').length,authorRoleCount:document.querySelectorAll('[data-message-author-role]').length,authorRoles:[...new Set([...document.querySelectorAll('[data-message-author-role]')].map(e=>e.getAttribute('data-message-author-role')))],preAncestors:pres,roleNodes,testNodes};})())");
                         break;
                     case "queue":
                         stdout = $"正在执行：{(isExecuting ? "是" : "否")}\r\n待执行：{(pending is null ? 0 : 1)}\r\n排队数量：{queuedTasks.Count}\r\n队列暂停：{(queuePaused ? "是" : "否")}\r\n最近任务：{lastTaskId ?? "无"}";
