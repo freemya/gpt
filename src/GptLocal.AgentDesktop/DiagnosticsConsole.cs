@@ -54,6 +54,7 @@ internal sealed partial class MainForm
         grid.Controls.Add(clipboardPreviewBox, 0, 7);
         grid.Controls.Add(MakeLabel("剪贴板内容只预览和校验，不会自动执行或入队。", Muted, 8), 0, 8);
         grid.Controls.Add(MakeLabel("命令：help / status / doctor / webview / observer / queue / last-error / logs / version", Muted, 7), 0, 9);
+        page.Controls.Add(grid);
         ApplyRounded(diagnosticCommandBox, 8);
         ApplyRounded(diagnosticOutputBox, 10);
         ApplyRounded(clipboardPreviewBox, 10);
