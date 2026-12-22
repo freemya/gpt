@@ -12,7 +12,7 @@ internal sealed class PersistentLog : IDisposable
     private const int RetentionDays = 30;
     private static readonly UTF8Encoding Utf8NoBom = new(false);
     private readonly object gate = new();
-    private readonly Mutex processMutex = new(false, @"Local\\GPTLocalAgent-DailyLog-v2");
+    private readonly Mutex processMutex = new(false, @"Local\GPTLocalAgent-DailyLog-v2");
     private bool disposed;
 
     public string DirectoryPath { get; } = Path.Combine(@"D:\GPTLocalAgentData", "Logs");
