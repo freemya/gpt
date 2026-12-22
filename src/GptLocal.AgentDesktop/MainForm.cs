@@ -62,7 +62,7 @@ internal sealed class MainForm : Form
     private readonly HashSet<string> receivedTaskIds = new(StringComparer.Ordinal);
 
     private const string AssistantLauncher = @"(()=>{const id='gpt-local-agent-launcher';const install=()=>{if(!document.body||document.getElementById(id))return;const b=document.createElement('button');b.id=id;b.type='button';b.textContent='✦ 本地助手';b.title='显示或隐藏本地执行控制台（Ctrl+Shift+Space）';b.style.cssText='position:fixed;right:22px;bottom:22px;z-index:2147483647;border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:11px 16px;background:linear-gradient(135deg,#343541,#202123);color:#fff;font:600 13px Segoe UI,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.32);cursor:pointer';b.onclick=()=>window.chrome.webview.postMessage({kind:'toggle-assistant'});document.body.appendChild(b);};install();new MutationObserver(install).observe(document.documentElement,{childList:true,subtree:true});})();";
-    private const string Observer = @"(()=>{if(window.__gptAgentObserver)return;window.__gptAgentObserver=true;const seenIds=new Set();let queued=false;const scan=()=>{queued=false;document.querySelectorAll('pre').forEach(pre=>{const el=pre.querySelector('code')||pre;const raw=(el.innerText||el.textContent||'').trim();if(!raw)return;let task;try{task=JSON.parse(raw);}catch{return;}if(!task||task.protocol!=='gpt-local-agent'||task.version!==1||typeof task.task_id!=='string'||typeof task.type!=='string')return;const id=task.task_id;if(seenIds.has(id))return;try{window.chrome.webview.postMessage({kind:'local-agent-task',task});seenIds.add(id);if(seenIds.size>500)seenIds.delete(seenIds.values().next().value);}catch{}});};const schedule=()=>{if(queued)return;queued=true;Promise.resolve().then(scan);};const observer=new MutationObserver(schedule);if(document.documentElement)observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true});window.chrome.webview.postMessage({kind:'observer-ready'});schedule();})();";
+    private const string Observer = @"(()=>{try{if(window.__gptAgentObserver){window.chrome.webview.postMessage({kind:'observer-ready',detail:'already-installed'});return;}window.__gptAgentObserver=true;const seenIds=new Set();let queued=false;let lastCount=-1;let scanCount=0;const report=(kind,extra={})=>{try{window.chrome.webview.postMessage(Object.assign({kind},extra));}catch{}};const scan=()=>{queued=false;scanCount++;const blocks=[...document.querySelectorAll('[data-message-author-role=assistant] pre')];if(blocks.length!==lastCount){lastCount=blocks.length;report('observer-status',{assistantBlocks:blocks.length,scanCount});}for(const pre of blocks){const el=pre.querySelector('code')||pre;const raw=(el.innerText||el.textContent||'').trim();if(!raw)continue;let task;try{task=JSON.parse(raw);}catch{continue;}if(!task||task.protocol!=='gpt-local-agent'||task.version!==1||typeof task.task_id!=='string'||typeof task.type!=='string')continue;const id=task.task_id.trim();if(!id||seenIds.has(id))continue;try{window.chrome.webview.postMessage({kind:'local-agent-task',task});seenIds.add(id);if(seenIds.size>500)seenIds.delete(seenIds.values().next().value);report('observer-captured',{taskId:id,type:task.type});}catch(error){report('observer-error',{message:String(error)});}}};const schedule=()=>{if(queued)return;queued=true;Promise.resolve().then(scan);};const observer=new MutationObserver(schedule);if(!document.documentElement){report('observer-error',{message:'documentElement not available'});return;}observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true});report('observer-ready',{detail:'assistant-only observer installed'});schedule();window.addEventListener('pageshow',schedule);window.addEventListener('focus',schedule); }catch(error){try{window.chrome.webview.postMessage({kind:'observer-error',message:String(error)});}catch{}}})();";
 
     public MainForm()
     {
@@ -349,8 +349,35 @@ internal sealed class MainForm : Form
         {
             var m = JsonNode.Parse(e.WebMessageAsJson) as JsonObject;
             if (m?["kind"]?.GetValue<string>() == "toggle-assistant") { ToggleConsole(); return; }
-            if (m?["kind"]?.GetValue<string>() == "observer-ready") { AppendLog("ChatGPT 网页代码块监听器已启动"); return; }
-            if (m?["kind"]?.GetValue<string>() != "local-agent-task" || m["task"] is not JsonObject t) return;
+            string? messageKind = m?["kind"]?.GetValue<string>();
+            if (messageKind == "observer-ready")
+            {
+                AppendLog("ChatGPT 助手代码块监听器已启动" +
+                    (m?["detail"]?.GetValue<string>() is string detail ? "（" + detail + "）" : ""));
+                return;
+            }
+            if (messageKind == "observer-status")
+            {
+                int blocks = m?["assistantBlocks"]?.GetValue<int>() ?? 0;
+                int scans = m?["scanCount"]?.GetValue<int>() ?? 0;
+                AppendLog($"监听扫描：助手代码块 {blocks} 个（累计扫描 {scans} 次）");
+                return;
+            }
+            if (messageKind == "observer-captured")
+            {
+                string id = m?["taskId"]?.GetValue<string>() ?? "unknown";
+                string type = m?["type"]?.GetValue<string>() ?? "unknown";
+                AppendLog($"网页监听器捕获任务：{type} / {id}");
+                return;
+            }
+            if (messageKind == "observer-error")
+            {
+                string error = m?["message"]?.GetValue<string>() ?? "未知错误";
+                AppendLog("网页监听器错误：" + error);
+                SetStatus("网页监听器异常：" + error);
+                return;
+            }
+            if (messageKind != "local-agent-task" || m?["task"] is not JsonObject t) return;
             if (t["protocol"]?.GetValue<string>() != "gpt-local-agent" || t["version"]?.GetValue<int>() != 1)
             {
                 SetStatus("任务协议不匹配：需要 gpt-local-agent v1");
