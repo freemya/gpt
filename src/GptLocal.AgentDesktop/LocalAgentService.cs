@@ -101,7 +101,7 @@ desktop_info: 获取屏幕范围、鼠标位置和当前前台窗口。
 list_windows: 列出可见窗口标题、PID 和 HWND。
 activate_window: {""window_title"":""窗口标题关键字""}
 click: {""window_title"":""目标窗口标题关键字"",""x"":500,""y"":300,""button"":""left""}；button 只允许 left/right。
-double_click: 与 click 相同，执行两次左键点击。
+double_click: 与 click 相同，执行两次指定按键点击。
 type_text: {""window_title"":""目标窗口标题关键字"",""text"":""要输入的文字""}；最多 4000 字符。
 press_key_combo: {""window_title"":""目标窗口标题关键字"",""keys"":""CTRL+S""}
 move_mouse: {""window_title"":""目标窗口标题关键字"",""x"":500,""y"":300}
@@ -248,6 +248,7 @@ list_processes: 列出当前进程名称和 PID。
                 return JsonSerializer.Serialize(new { ok = false, code = "INVALID_CLICK_MODE", message = "点击模式只允许 left、right 或 double。" });
 
             long completedCycles = 0;
+            long totalClicks = 0;
             try
             {
                 while (count == 0 || completedCycles < count)
@@ -261,8 +262,7 @@ list_processes: 列出当前进程名称和 PID。
                         {
                             ok = false, code = "TARGET_WINDOW_LOST",
                             message = "目标窗口不再位于前台，自动点击已安全停止。",
-                            cycles_completed = completedCycles,
-                            total_clicks = completedCycles * (mode == "double" ? 2 : 1)
+                            cycles_completed = completedCycles, total_clicks = totalClicks
                         });
 
                     string first = GptLocal.Desktop.WindowsControl.Click(x, y, mode == "right" ? "right" : "left");
@@ -270,9 +270,9 @@ list_processes: 列出当前进程名称和 PID。
                         return JsonSerializer.Serialize(new
                         {
                             ok = false, code = "CLICK_FAILED", message = first,
-                            cycles_completed = completedCycles,
-                            total_clicks = completedCycles * (mode == "double" ? 2 : 1)
+                            cycles_completed = completedCycles, total_clicks = totalClicks
                         });
+                    totalClicks++;
 
                     if (mode == "double")
                     {
@@ -282,17 +282,16 @@ list_processes: 列出当前进程名称和 PID。
                             {
                                 ok = false, code = "TARGET_WINDOW_LOST",
                                 message = "双击过程中目标窗口失去前台，已停止后续点击。",
-                                cycles_completed = completedCycles,
-                                total_clicks = completedCycles * 2 + 1
+                                cycles_completed = completedCycles, total_clicks = totalClicks
                             });
                         string second = GptLocal.Desktop.WindowsControl.Click(x, y, "left");
                         if (!second.StartsWith("已执行", StringComparison.Ordinal))
                             return JsonSerializer.Serialize(new
                             {
                                 ok = false, code = "CLICK_FAILED", message = second,
-                                cycles_completed = completedCycles,
-                                total_clicks = completedCycles * 2 + 1
+                                cycles_completed = completedCycles, total_clicks = totalClicks
                             });
+                        totalClicks++;
                     }
 
                     completedCycles++;
@@ -305,15 +304,13 @@ list_processes: 列出当前进程名称和 PID。
                 return JsonSerializer.Serialize(new
                 {
                     ok = false, code = "CANCELLED", message = "自动点击已被急停取消。",
-                    cycles_completed = completedCycles,
-                    total_clicks = completedCycles * (mode == "double" ? 2 : 1)
+                    cycles_completed = completedCycles, total_clicks = totalClicks
                 });
             }
 
             return JsonSerializer.Serialize(new
             {
-                ok = true, cycles_completed = completedCycles,
-                total_clicks = completedCycles * (mode == "double" ? 2 : 1),
+                ok = true, cycles_completed = completedCycles, total_clicks = totalClicks,
                 click_mode = mode, interval_ms = intervalMs, count,
                 message = count == 0 ? "持续点击已停止。" : "自动点击已完成。"
             });
