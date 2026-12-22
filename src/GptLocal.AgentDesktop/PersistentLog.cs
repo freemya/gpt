@@ -3,8 +3,8 @@ using System.Text;
 namespace GptLocal.AgentDesktop;
 
 /// <summary>
-/// Lightweight daily log: important events are flushed to disk immediately;
-/// routine progress is buffered and flushed only while dirty, every two seconds.
+/// Cross-process safe daily log. Each append opens the file briefly and uses a
+/// named mutex so multiple application instances cannot hold conflicting handles.
 /// </summary>
 internal sealed class PersistentLog : IDisposable
 {
@@ -12,14 +12,8 @@ internal sealed class PersistentLog : IDisposable
     private const int RetentionDays = 30;
     private static readonly UTF8Encoding Utf8NoBom = new(false);
     private readonly object gate = new();
-    private readonly System.Threading.Timer flushTimer;
-    private FileStream? stream;
-    private StreamWriter? writer;
-    private string? activePath;
-    private long activeBytes;
-    private bool dirty;
+    private readonly Mutex processMutex = new(false, @"Local\\GPTLocalAgent-DailyLog-v2");
     private bool disposed;
-    private Exception? pendingFlushError;
 
     public string DirectoryPath { get; } = Path.Combine(@"D:\GPTLocalAgentData", "Logs");
 
@@ -30,8 +24,6 @@ internal sealed class PersistentLog : IDisposable
         Directory.CreateDirectory(DirectoryPath);
         EnsureNotReparsePoint(DirectoryPath);
         CleanupOldLogs();
-        flushTimer = new System.Threading.Timer(_ => FlushBuffered(), null,
-            TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
     }
 
     public void Append(string message, bool durable)
@@ -39,16 +31,25 @@ internal sealed class PersistentLog : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (pendingFlushError is not null)
-                throw new IOException("此前的日志刷新失败，日志保存目前不可靠。", pendingFlushError);
+            bool ownsMutex = false;
+            try
+            {
+                try { ownsMutex = processMutex.WaitOne(TimeSpan.FromSeconds(5)); }
+                catch (AbandonedMutexException) { ownsMutex = true; }
+                if (!ownsMutex) throw new IOException("等待日志写入锁超时；日志文件可能正被其他程序占用。");
 
-            string line = $"{DateTimeOffset.Now:yyyy-MM-dd'T'HH:mm:ss.fffzzz}\t{(durable ? "EVENT" : "INFO")}\t{Sanitize(message)}";
-            int lineBytes = Utf8NoBom.GetByteCount(line) + Environment.NewLine.Length;
-            EnsureWriter(lineBytes);
-            writer!.WriteLine(line);
-            activeBytes += lineBytes;
-            dirty = true;
-            if (durable) FlushCore(true);
+                string line = $"{DateTimeOffset.Now:yyyy-MM-dd'T'HH:mm:ss.fffzzz}\t{(durable ? "EVENT" : "INFO")}\t{Sanitize(message)}{Environment.NewLine}";
+                byte[] bytes = Utf8NoBom.GetBytes(line);
+                string path = GetWritablePath(bytes.Length);
+                using var stream = new FileStream(path, FileMode.Append, FileAccess.Write,
+                    FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan);
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(durable);
+            }
+            finally
+            {
+                if (ownsMutex) processMutex.ReleaseMutex();
+            }
         }
     }
 
@@ -60,61 +61,62 @@ internal sealed class PersistentLog : IDisposable
             if (!File.Exists(path)) return "";
             try
             {
-                return string.Join(Environment.NewLine,
-                    File.ReadLines(path, Utf8NoBom).TakeLast(Math.Clamp(maxLines, 1, 1000)).Select(x =>
+                bool ownsMutex = false;
+                try
+                {
+                    try { ownsMutex = processMutex.WaitOne(TimeSpan.FromSeconds(3)); }
+                    catch (AbandonedMutexException) { ownsMutex = true; }
+                    if (!ownsMutex) throw new IOException("等待日志读取锁超时。");
+
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan);
+                    using var reader = new StreamReader(stream, Utf8NoBom, true);
+                    var lines = new Queue<string>();
+                    int limit = Math.Clamp(maxLines, 1, 1000);
+                    string? line;
+                    while ((line = reader.ReadLine()) is not null)
                     {
-                        int first = x.IndexOf('\t');
-                        int second = first < 0 ? -1 : x.IndexOf('\t', first + 1);
-                        return second < 0 ? x : $"[{x[..first]}]  {x[(second + 1)..]}";
-                    }));
+                        if (lines.Count == limit) lines.Dequeue();
+                        lines.Enqueue(FormatLine(line));
+                    }
+                    return string.Join(Environment.NewLine, lines);
+                }
+                finally
+                {
+                    if (ownsMutex) processMutex.ReleaseMutex();
+                }
             }
-            catch (IOException) { return "读取当天日志失败；原日志文件已保留。"; }
+            catch (IOException ex)
+            {
+                return $"读取当天日志失败（{ex.GetType().Name}）：{ex.Message}\r\n原日志文件已保留。";
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return $"读取当天日志失败（{ex.GetType().Name}）：{ex.Message}\r\n原日志文件已保留。";
+            }
         }
     }
 
-    private void EnsureWriter(int incomingBytes)
+    private string GetWritablePath(int incomingBytes)
     {
         string date = DateTime.Now.ToString("yyyy-MM-dd");
-        bool sameDay = activePath is not null &&
-            Path.GetFileName(activePath).StartsWith(date, StringComparison.Ordinal);
-        if (sameDay && activeBytes + incomingBytes <= MaxFileBytes) return;
-
-        FlushCore(true);
-        writer?.Dispose();
-        stream?.Dispose();
-        writer = null;
-        stream = null;
-
         string path = Path.Combine(DirectoryPath, date + ".log");
         if (File.Exists(path) && new FileInfo(path).Length + incomingBytes > MaxFileBytes)
         {
             int part = 2;
-            do { path = Path.Combine(DirectoryPath, $"{date}-{part++}.log"); }
-            while (File.Exists(path) && new FileInfo(path).Length + incomingBytes > MaxFileBytes);
+            do
+            {
+                path = Path.Combine(DirectoryPath, $"{date}-{part++}.log");
+            } while (File.Exists(path) && new FileInfo(path).Length + incomingBytes > MaxFileBytes);
         }
-        stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read,
-            4096, FileOptions.SequentialScan);
-        writer = new StreamWriter(stream, Utf8NoBom, 4096, leaveOpen: true);
-        activePath = path;
-        activeBytes = stream.Length;
+        return path;
     }
 
-    private void FlushBuffered()
+    private static string FormatLine(string line)
     {
-        lock (gate)
-        {
-            if (disposed || !dirty) return;
-            try { FlushCore(false); }
-            catch (Exception ex) { pendingFlushError = ex; }
-        }
-    }
-
-    private void FlushCore(bool durable)
-    {
-        if (!dirty || writer is null || stream is null) return;
-        writer.Flush();
-        if (durable) stream.Flush(true);
-        dirty = false;
+        int first = line.IndexOf('\t');
+        int second = first < 0 ? -1 : line.IndexOf('\t', first + 1);
+        return second < 0 ? line : $"[{line[..first]}]  {line[(second + 1)..]}";
     }
 
     private void CleanupOldLogs()
@@ -147,14 +149,8 @@ internal sealed class PersistentLog : IDisposable
         lock (gate)
         {
             if (disposed) return;
-            flushTimer.Dispose();
-            try { FlushCore(true); }
-            finally
-            {
-                disposed = true;
-                writer?.Dispose();
-                stream?.Dispose();
-            }
+            disposed = true;
+            processMutex.Dispose();
         }
     }
 }
