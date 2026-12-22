@@ -25,6 +25,12 @@ internal sealed class MainForm : Form
     private readonly Label rootLabel = MakeLabel("", Accent);
     private readonly Label taskState = MakeLabel("等待任务", Muted);
     private readonly Button run = MakeButton("▶  执行任务", true);
+    private readonly Button pauseQueue = MakeButton("Ⅱ  暂停队列");
+    private readonly Button emergencyStop = MakeButton("■  急停");
+    private readonly TaskStateStore taskStates = new();
+    private CancellationTokenSource? activeTaskCancellation;
+    private bool queuePaused;
+    private bool isExecuting;
     private readonly Button copy = MakeButton("复制助手协议");
     private readonly Button choose = MakeButton("选择工作目录");
     private readonly Button sendBack = MakeButton("回传到 ChatGPT");
@@ -102,6 +108,8 @@ internal sealed class MainForm : Form
             }
         };
         run.Click += async (_, _) => await ExecutePending();
+        pauseQueue.Click += (_, _) => ToggleQueuePause();
+        emergencyStop.Click += (_, _) => EmergencyStop();
         sendBack.Click += async (_, _) => await ReturnResult(false);
         openLogs.Click += (_, _) =>
         {
@@ -192,9 +200,23 @@ internal sealed class MainForm : Form
         grid.Controls.Add(taskState, 0, 2);
         StyleOutput(taskBox);
         grid.Controls.Add(taskBox, 0, 3);
-        run.Dock = DockStyle.Fill;
+        var executionBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, BackColor = PanelBg, WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 3, 0, 0)
+        };
+        run.Width = 142;
         run.Enabled = false;
-        grid.Controls.Add(run, 0, 4);
+        pauseQueue.Width = 112;
+        pauseQueue.Enabled = false;
+        emergencyStop.Width = 78;
+        emergencyStop.BackColor = Color.FromArgb(105, 48, 54);
+        emergencyStop.FlatAppearance.BorderColor = Color.FromArgb(142, 67, 74);
+        emergencyStop.Enabled = false;
+        executionBar.Controls.Add(run);
+        executionBar.Controls.Add(pauseQueue);
+        executionBar.Controls.Add(emergencyStop);
+        grid.Controls.Add(executionBar, 0, 4);
         grid.Controls.Add(MakeLabel("执行结果", Muted, 9, true), 0, 5);
         StyleOutput(resultBox);
         grid.Controls.Add(resultBox, 0, 6);
@@ -263,19 +285,21 @@ internal sealed class MainForm : Form
                 return;
             }
             string taskId = t["task_id"]?.GetValue<string>() ?? "";
-            if (!Guid.TryParse(taskId, out _) || !receivedTaskIds.Add(taskId))
+            if (!Guid.TryParse(taskId, out _) || taskStates.Contains(taskId) || !receivedTaskIds.Add(taskId))
             {
                 SetStatus("任务编号无效或重复，已拒绝");
                 AppendLog("拒绝无效/重复任务编号：" + taskId);
                 return;
             }
             var captured = (JsonObject)t.DeepClone();
-            if (pending is null)
+            string taskType = captured["type"]?.GetValue<string>() ?? "unknown";
+            if (pending is null && !isExecuting)
             {
                 pending = captured;
                 lastTaskId = taskId;
+                taskStates.SetState(taskId, "RECEIVED", taskType);
                 ShowPendingTask("●  已捕获新任务");
-                run.Enabled = true;
+                UpdateExecutionControls();
             }
             else if (queuedTasks.Count >= 100)
             {
@@ -287,7 +311,9 @@ internal sealed class MainForm : Form
             else
             {
                 queuedTasks.Enqueue(captured);
+                taskStates.SetState(taskId, "QUEUED", taskType);
                 AppendLog("任务已进入队列 " + taskId + "（等待数：" + queuedTasks.Count + "）");
+                UpdateExecutionControls();
             }
             sendBack.Enabled = false;
             if (!consoleVisible) ToggleConsole();
@@ -299,17 +325,23 @@ internal sealed class MainForm : Form
 
     private async Task ExecutePending()
     {
-        if (pending is null) return;
+        if (pending is null || isExecuting || queuePaused) return;
+        JsonObject executingTask = (JsonObject)pending.DeepClone();
+        isExecuting = true;
+        activeTaskCancellation = new CancellationTokenSource();
         run.Enabled = false;
-        string executingTaskId = pending["task_id"]?.GetValue<string>() ?? "unknown";
+        string executingTaskId = executingTask["task_id"]?.GetValue<string>() ?? "unknown";
+        string executingTaskType = executingTask["type"]?.GetValue<string>() ?? "unknown";
+        taskStates.SetState(executingTaskId, "RUNNING", executingTaskType);
         taskState.Text = "◌  正在执行";
         taskState.ForeColor = Accent;
-        AppendLog("开始执行本地任务");
+        AppendLog("开始执行本地任务：" + executingTaskId);
         SetStatus("正在执行…");
+        UpdateExecutionControls();
         try
         {
-            AppendLog("任务动作：" + DescribeTaskAction(pending));
-            lastResult = await agent.RunAsync(pending, msg => MessageBox.Show(this, msg, "本地操作确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes, CancellationToken.None);
+            AppendLog("任务动作：" + DescribeTaskAction(executingTask));
+            lastResult = await agent.RunAsync(executingTask, msg => MessageBox.Show(this, msg, "本地操作确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes, activeTaskCancellation.Token);
             lastResultTaskId = executingTaskId;
             resultBox.Text = lastResult;
             sendBack.Enabled = true;
@@ -318,14 +350,28 @@ internal sealed class MainForm : Form
             taskState.ForeColor = resultOk
                 ? Color.FromArgb(116, 205, 157)
                 : Color.FromArgb(238, 180, 100);
+            taskStates.SetState(executingTaskId, resultOk ? "SUCCEEDED" : "FAILED", executingTaskType);
             AppendLog((resultOk ? "任务执行完成" : "任务执行未通过") +
                 "，结果摘要：" + SummarizeTaskResult(lastResult));
             SetStatus(resultOk
                 ? "执行完成 · 可以回传 ChatGPT"
                 : "任务返回失败状态 · 请检查结果后再回传");
         }
+        catch (OperationCanceledException)
+        {
+            taskStates.SetState(executingTaskId, "CANCELLED", executingTaskType);
+            lastResult = JsonSerializer.Serialize(new { ok = false, code = "CANCELLED", message = "任务已被急停取消。" });
+            lastResultTaskId = executingTaskId;
+            resultBox.Text = lastResult;
+            sendBack.Enabled = true;
+            taskState.Text = "■  任务已取消";
+            taskState.ForeColor = Color.FromArgb(238, 180, 100);
+            AppendLog("任务已取消：" + executingTaskId);
+            SetStatus("任务已急停取消");
+        }
         catch (Exception ex)
         {
+            taskStates.SetState(executingTaskId, "FAILED", executingTaskType);
             resultBox.Text = ex.ToString();
             taskState.Text = "✕  执行失败";
             taskState.ForeColor = Color.FromArgb(238, 126, 126);
@@ -334,21 +380,67 @@ internal sealed class MainForm : Form
         }
         finally
         {
+            activeTaskCancellation?.Dispose();
+            activeTaskCancellation = null;
+            isExecuting = false;
             pending = null;
-            if (queuedTasks.Count > 0)
+            if (!queuePaused && queuedTasks.Count > 0)
             {
                 pending = queuedTasks.Dequeue();
                 lastTaskId = pending["task_id"]?.GetValue<string>();
                 ShowPendingTask("◷  队列任务待执行");
-                run.Enabled = true;
                 sendBack.Enabled = false;
                 AppendLog("已切换到下一项排队任务：" + lastTaskId);
             }
-            else
+            else if (queuePaused)
+            {
+                taskState.Text = "Ⅱ  队列已暂停";
+                AppendLog("当前任务结束，后续任务保持暂停");
+            }
+            else if (queuedTasks.Count == 0)
             {
                 run.Enabled = false;
             }
+            UpdateExecutionControls();
         }
+    }
+
+    private void ToggleQueuePause()
+    {
+        queuePaused = !queuePaused;
+        if (!queuePaused && pending is null && queuedTasks.Count > 0)
+        {
+            pending = queuedTasks.Dequeue();
+            lastTaskId = pending["task_id"]?.GetValue<string>();
+            ShowPendingTask("◷  队列任务待执行");
+        }
+        pauseQueue.Text = queuePaused ? "▶  继续队列" : "Ⅱ  暂停队列";
+        AppendLog(queuePaused ? "队列已暂停；当前正在执行的原子任务会先安全结束" : "队列已继续");
+        SetStatus(queuePaused ? "队列暂停中" : "队列已恢复");
+        UpdateExecutionControls();
+    }
+
+    private void EmergencyStop()
+    {
+        int discarded = queuedTasks.Count;
+        queuedTasks.Clear();
+        pending = null;
+        queuePaused = false;
+        activeTaskCancellation?.Cancel();
+        taskBox.Clear();
+        pauseQueue.Text = "Ⅱ  暂停队列";
+        taskState.Text = isExecuting ? "■  正在取消当前任务…" : "■  已急停";
+        taskState.ForeColor = Color.FromArgb(238, 126, 126);
+        AppendLog($"急停：已清空 {discarded} 项排队任务，并请求取消当前任务");
+        SetStatus("急停已触发；当前操作正在取消");
+        UpdateExecutionControls();
+    }
+
+    private void UpdateExecutionControls()
+    {
+        run.Enabled = pending is not null && !isExecuting && !queuePaused;
+        pauseQueue.Enabled = isExecuting || pending is not null || queuedTasks.Count > 0;
+        emergencyStop.Enabled = isExecuting || pending is not null || queuedTasks.Count > 0;
     }
 
     private static string DescribeTaskAction(JsonObject task)
