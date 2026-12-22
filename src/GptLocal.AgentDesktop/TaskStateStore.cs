@@ -45,15 +45,25 @@ internal sealed class TaskStateStore
             string.Equals(id, taskId, StringComparison.OrdinalIgnoreCase));
     }
 
-    public void SetState(string taskId, string state, string type)
+    public void SetState(string taskId, string state, string type) =>
+        SetStates(new[] { (taskId, state, type) });
+
+    public void SetStates(IEnumerable<(string TaskId, string State, string Type)> updates)
     {
         lock (gate)
         {
-            if (Guid.TryParse(taskId, out Guid parsed)) taskId = parsed.ToString("D");
-            string? existingId = records.Keys.FirstOrDefault(id =>
-                string.Equals(id, taskId, StringComparison.OrdinalIgnoreCase));
-            if (existingId is not null) records.Remove(existingId);
-            records[taskId] = new TaskStateRecord(state, type, DateTimeOffset.Now);
+            DateTimeOffset now = DateTimeOffset.Now;
+            foreach (var update in updates)
+            {
+                string taskId = Guid.TryParse(update.TaskId, out Guid parsed)
+                    ? parsed.ToString("D")
+                    : update.TaskId;
+                string? existingId = records.Keys.FirstOrDefault(id =>
+                    string.Equals(id, taskId, StringComparison.OrdinalIgnoreCase));
+                if (existingId is not null) records.Remove(existingId);
+                records[taskId] = new TaskStateRecord(update.State, update.Type, now);
+            }
+
             if (records.Count > MaxRecords)
             {
                 foreach (string oldId in records.OrderBy(x => x.Value.UpdatedAt)
