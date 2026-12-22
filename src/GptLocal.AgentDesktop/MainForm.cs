@@ -311,7 +311,7 @@ internal sealed class MainForm : Form
             {
                 pending = captured;
                 lastTaskId = taskId;
-                taskStates.SetState(taskId, "RECEIVED", taskType);
+                RecordTaskState(taskId, "RECEIVED", taskType);
                 ShowPendingTask("●  已捕获新任务");
                 UpdateExecutionControls();
             }
@@ -325,7 +325,7 @@ internal sealed class MainForm : Form
             else
             {
                 queuedTasks.Enqueue(captured);
-                taskStates.SetState(taskId, "QUEUED", taskType);
+                RecordTaskState(taskId, "QUEUED", taskType);
                 AppendLog("任务已进入队列 " + taskId + "（等待数：" + queuedTasks.Count + "）");
                 UpdateExecutionControls();
             }
@@ -347,7 +347,15 @@ internal sealed class MainForm : Form
         run.Enabled = false;
         string executingTaskId = executingTask["task_id"]?.GetValue<string>() ?? "unknown";
         string executingTaskType = executingTask["type"]?.GetValue<string>() ?? "unknown";
-        taskStates.SetState(executingTaskId, "RUNNING", executingTaskType);
+        if (!RecordTaskState(executingTaskId, "RUNNING", executingTaskType))
+        {
+            activeTaskCancellation.Dispose();
+            activeTaskCancellation = null;
+            isExecuting = false;
+            taskState.Text = "⚠  任务状态无法保存，已暂停";
+            UpdateExecutionControls();
+            return;
+        }
         taskState.Text = "◌  正在执行";
         taskState.ForeColor = Accent;
         AppendLog("开始执行本地任务：" + executingTaskId);
@@ -365,7 +373,7 @@ internal sealed class MainForm : Form
             taskState.ForeColor = resultOk
                 ? Color.FromArgb(116, 205, 157)
                 : Color.FromArgb(238, 180, 100);
-            taskStates.SetState(executingTaskId, resultOk ? "SUCCEEDED" : "FAILED", executingTaskType);
+            RecordTaskState(executingTaskId, resultOk ? "SUCCEEDED" : "FAILED", executingTaskType);
             AppendLog((resultOk ? "任务执行完成" : "任务执行未通过") +
                 "，结果摘要：" + SummarizeTaskResult(lastResult));
             SetStatus(resultOk
@@ -374,7 +382,7 @@ internal sealed class MainForm : Form
         }
         catch (OperationCanceledException)
         {
-            taskStates.SetState(executingTaskId, "CANCELLED", executingTaskType);
+            RecordTaskState(executingTaskId, "CANCELLED", executingTaskType);
             lastResult = JsonSerializer.Serialize(new { ok = false, code = "CANCELLED", message = "任务已被急停取消。" });
             lastResultTaskId = executingTaskId;
             resultBox.Text = lastResult;
@@ -386,7 +394,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            taskStates.SetState(executingTaskId, "FAILED", executingTaskType);
+            RecordTaskState(executingTaskId, "FAILED", executingTaskType);
             resultBox.Text = ex.ToString();
             taskState.Text = "✕  执行失败";
             taskState.ForeColor = Color.FromArgb(238, 126, 126);
@@ -463,6 +471,12 @@ internal sealed class MainForm : Form
     private void EmergencyStop()
     {
         int discarded = queuedTasks.Count;
+        if (pending is not null)
+            RecordTaskState(pending["task_id"]?.GetValue<string>() ?? "unknown", "CANCELLED",
+                pending["type"]?.GetValue<string>() ?? "unknown");
+        foreach (var queued in queuedTasks)
+            RecordTaskState(queued["task_id"]?.GetValue<string>() ?? "unknown", "CANCELLED",
+                queued["type"]?.GetValue<string>() ?? "unknown");
         queuedTasks.Clear();
         pending = null;
         queuePaused = true;
@@ -476,10 +490,27 @@ internal sealed class MainForm : Form
         UpdateExecutionControls();
     }
 
+    private bool RecordTaskState(string taskId, string state, string type)
+    {
+        try
+        {
+            taskStates.SetState(taskId, state, type);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            queuePaused = true;
+            pauseQueue.Text = "▶  继续队列";
+            AppendLog("任务状态保存失败，自动队列已暂停：" + ex.Message);
+            SetStatus("任务状态无法持久化，已暂停自动执行");
+            return false;
+        }
+    }
+
     private void UpdateExecutionControls()
     {
         run.Enabled = pending is not null && !isExecuting && !queuePaused;
-        pauseQueue.Enabled = isExecuting || pending is not null || queuedTasks.Count > 0;
+        pauseQueue.Enabled = queuePaused || isExecuting || pending is not null || queuedTasks.Count > 0;
         emergencyStop.Enabled = isExecuting || pending is not null || queuedTasks.Count > 0;
     }
 
@@ -495,11 +526,11 @@ internal sealed class MainForm : Form
         if (type == "activate_window")
             return $"activate_window; window={task["window_title"]?.GetValue<string>()}";
         if (type == "move_mouse")
-            return $"move_mouse; x={task["x"]}; y={task["y"]}";
+            return $"move_mouse; window={task["window_title"]}; x={task["x"]}; y={task["y"]}";
         if (type == "scroll")
-            return $"scroll; x={task["x"]}; y={task["y"]}; delta={task["delta"]}";
+            return $"scroll; window={task["window_title"]}; x={task["x"]}; y={task["y"]}; delta={task["delta"]}";
         if (type == "drag")
-            return $"drag; from=({task["from_x"]},{task["from_y"]}); to=({task["to_x"]},{task["to_y"]})";
+            return $"drag; window={task["window_title"]}; from=({task["from_x"]},{task["from_y"]}); to=({task["to_x"]},{task["to_y"]})";
         if (type is "write_file" or "read_file" or "list_directory")
             return $"{type}; path={task["path"]}";
         return type;
