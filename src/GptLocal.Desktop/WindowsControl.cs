@@ -74,19 +74,25 @@ internal static class WindowsControl
         return $"已执行{(down == MouseRightDown ? "右键" : "左键")}点击 ({x}, {y})。";
     }
 
-    public static string TypeText(string text)
+    public static string TypeText(string text) => TypeText(text, CancellationToken.None);
+
+    public static string TypeText(string text, CancellationToken cancellationToken)
     {
         if (text.Length > 4000) return "单次输入最多 4000 个字符。";
+        int sent = 0;
         foreach (var ch in text)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var inputs = new[]
             {
                 new INPUT { type = InputKeyboard, data = new InputUnion { ki = new KEYBDINPUT { wScan = ch, dwFlags = Unicode } } },
                 new INPUT { type = InputKeyboard, data = new InputUnion { ki = new KEYBDINPUT { wScan = ch, dwFlags = Unicode | KeyUp } } }
             };
-            if (SendInput(2, inputs, Marshal.SizeOf<INPUT>()) != 2) return "键盘输入中断。";
+            if (SendInput(2, inputs, Marshal.SizeOf<INPUT>()) != 2)
+                return $"键盘输入中断，已输入 {sent} 个字符。";
+            sent++;
         }
-        return $"已输入 {text.Length} 个字符。";
+        return $"已输入 {sent} 个字符。";
     }
 
     public static string PressKey(string key)
