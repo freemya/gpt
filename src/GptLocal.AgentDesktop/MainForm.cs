@@ -313,10 +313,16 @@ internal sealed class MainForm : Form
             lastResultTaskId = executingTaskId;
             resultBox.Text = lastResult;
             sendBack.Enabled = true;
-            taskState.Text = "✓  任务已完成";
-            taskState.ForeColor = Color.FromArgb(116, 205, 157);
-            AppendLog("任务执行完成，结果摘要：" + SummarizeTaskResult(lastResult));
-            SetStatus("执行完成 · 可以回传 ChatGPT");
+            bool resultOk = IsTaskResultSuccessful(lastResult);
+            taskState.Text = resultOk ? "✓  任务已完成" : "⚠  任务执行未通过";
+            taskState.ForeColor = resultOk
+                ? Color.FromArgb(116, 205, 157)
+                : Color.FromArgb(238, 180, 100);
+            AppendLog((resultOk ? "任务执行完成" : "任务执行未通过") +
+                "，结果摘要：" + SummarizeTaskResult(lastResult));
+            SetStatus(resultOk
+                ? "执行完成 · 可以回传 ChatGPT"
+                : "任务返回失败状态 · 请检查结果后再回传");
         }
         catch (Exception ex)
         {
@@ -365,6 +371,20 @@ internal sealed class MainForm : Form
         if (type is "write_file" or "read_file" or "list_directory")
             return $"{type}; path={task["path"]}";
         return type;
+    }
+
+    private static bool IsTaskResultSuccessful(string? result)
+    {
+        if (string.IsNullOrWhiteSpace(result)) return false;
+        try
+        {
+            var node = JsonNode.Parse(result) as JsonObject;
+            return node?["ok"]?.GetValue<bool>() == true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string SummarizeTaskResult(string? result)
