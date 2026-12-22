@@ -95,7 +95,7 @@ list_directory: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UU
 read_file: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UUID"",""type"":""read_file"",""path"":""相对路径"",""offset"":0,""max_bytes"":32768}
 write_file: {""protocol"":""gpt-local-agent"",""version"":1,""task_id"":""UUID"",""type"":""write_file"",""path"":""相对路径"",""content"":""文本"",""overwrite"":true}
 只能使用 D 盘工作根目录内的相对路径。大文件读取按 UTF-8 字节偏移分段，按返回的 next_offset 继续。
-写入必须用户确认，覆盖前自动备份。当前版本暂不开放任意 CMD/PowerShell 执行。
+D 盘授权工作目录内的写入自动执行；覆盖必须明确 overwrite=true，覆盖前自动备份。当前版本暂不开放任意 CMD/PowerShell 执行。
 桌面控制任务：
 desktop_info: 获取屏幕范围、鼠标位置和当前前台窗口。
 list_windows: 列出可见窗口标题、PID 和 HWND。
@@ -104,11 +104,12 @@ click: {""window_title"":""目标窗口标题关键字"",""x"":500,""y"":300,""b
 double_click: 与 click 相同，执行两次左键点击。
 type_text: {""window_title"":""目标窗口标题关键字"",""text"":""要输入的文字""}；最多 4000 字符。
 press_key_combo: {""window_title"":""目标窗口标题关键字"",""keys"":""CTRL+S""}
-move_mouse: {""x"":500,""y"":300}
-scroll: {""x"":500,""y"":300,""delta"":120}
-drag: {""from_x"":100,""from_y"":100,""to_x"":300,""to_y"":300,""button"":""left""}
+move_mouse: {""window_title"":""目标窗口标题关键字"",""x"":500,""y"":300}
+scroll: {""window_title"":""目标窗口标题关键字"",""x"":500,""y"":300,""delta"":120}
+drag: {""window_title"":""目标窗口标题关键字"",""from_x"":100,""from_y"":100,""to_x"":300,""to_y"":300,""button"":""left""}
+auto_click: {""window_title"":""目标窗口标题关键字"",""x"":500,""y"":300,""click_mode"":""left"",""interval_ms"":1000,""count"":10}
 list_processes: 列出当前进程名称和 PID。
-所有键鼠输入必须先明确指定目标窗口标题，助手会尝试激活目标窗口后再操作；坐标使用虚拟桌面绝对坐标。当前只提供单次点击/双击，循环自动点击将在具备暂停和急停控制后再开放。";
+所有键鼠输入必须指定目标窗口标题并先尝试激活；鼠标循环会在目标窗口失去前台时停止。auto_click 的 interval_ms 只允许 500/1000/5000/10000，count 只允许 10/100/0（持续），click_mode 只允许 left/right/double。点击设置由本地助手界面选项决定，暂停会在下一次点击前生效，急停会立即取消。坐标使用虚拟桌面绝对坐标。";
 
 
     private string Safe(string relativePath)
@@ -145,7 +146,7 @@ list_processes: 列出当前进程名称和 PID。
         }
     }
 
-    public async Task<string> RunAsync(JsonObject task, Func<string, bool> confirm, CancellationToken cancellationToken)
+    public async Task<string> RunAsync(JsonObject task, Func<string, bool> confirm, CancellationToken cancellationToken, Func<CancellationToken, Task>? waitIfPaused = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string type = task["type"]?.GetValue<string>() ?? "";
@@ -220,6 +221,102 @@ list_processes: 列出当前进程名称和 PID。
                 return JsonSerializer.Serialize(new { ok = doubleClickOk, first = firstClick, second = secondClick, target_window = title, x, y, button });
             }
             return JsonSerializer.Serialize(new { ok = firstClick.StartsWith("已执行", StringComparison.Ordinal), result = firstClick, target_window = title, x, y, button });
+        }
+
+        if (type == "auto_click")
+        {
+            string title = task["window_title"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrWhiteSpace(title))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_TITLE_REQUIRED", message = "自动点击必须提供 window_title。" });
+
+            string activation = GptLocal.Desktop.WindowsControl.ActivateWindow(title);
+            if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
+
+            await Task.Delay(250, cancellationToken);
+            int x = task["x"]?.GetValue<int>() ?? -1;
+            int y = task["y"]?.GetValue<int>() ?? -1;
+            int intervalMs = task["interval_ms"]?.GetValue<int>() ?? 1000;
+            int count = task["count"]?.GetValue<int>() ?? 10;
+            string mode = task["click_mode"]?.GetValue<string>() ?? "left";
+
+            if (intervalMs is not (500 or 1000 or 5000 or 10000))
+                return JsonSerializer.Serialize(new { ok = false, code = "INVALID_CLICK_INTERVAL", message = "点击间隔只允许 500、1000、5000 或 10000 毫秒。" });
+            if (count is not (0 or 10 or 100))
+                return JsonSerializer.Serialize(new { ok = false, code = "INVALID_CLICK_COUNT", message = "点击次数只允许 10、100 或 0（持续）。" });
+            if (mode is not ("left" or "right" or "double"))
+                return JsonSerializer.Serialize(new { ok = false, code = "INVALID_CLICK_MODE", message = "点击模式只允许 left、right 或 double。" });
+
+            long completedCycles = 0;
+            try
+            {
+                while (count == 0 || completedCycles < count)
+                {
+                    if (waitIfPaused is not null)
+                        await waitIfPaused(cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(title))
+                        return JsonSerializer.Serialize(new
+                        {
+                            ok = false, code = "TARGET_WINDOW_LOST",
+                            message = "目标窗口不再位于前台，自动点击已安全停止。",
+                            cycles_completed = completedCycles,
+                            total_clicks = completedCycles * (mode == "double" ? 2 : 1)
+                        });
+
+                    string first = GptLocal.Desktop.WindowsControl.Click(x, y, mode == "right" ? "right" : "left");
+                    if (!first.StartsWith("已执行", StringComparison.Ordinal))
+                        return JsonSerializer.Serialize(new
+                        {
+                            ok = false, code = "CLICK_FAILED", message = first,
+                            cycles_completed = completedCycles,
+                            total_clicks = completedCycles * (mode == "double" ? 2 : 1)
+                        });
+
+                    if (mode == "double")
+                    {
+                        await Task.Delay(120, cancellationToken);
+                        if (!GptLocal.Desktop.WindowsControl.IsForegroundWindow(title))
+                            return JsonSerializer.Serialize(new
+                            {
+                                ok = false, code = "TARGET_WINDOW_LOST",
+                                message = "双击过程中目标窗口失去前台，已停止后续点击。",
+                                cycles_completed = completedCycles,
+                                total_clicks = completedCycles * 2 + 1
+                            });
+                        string second = GptLocal.Desktop.WindowsControl.Click(x, y, "left");
+                        if (!second.StartsWith("已执行", StringComparison.Ordinal))
+                            return JsonSerializer.Serialize(new
+                            {
+                                ok = false, code = "CLICK_FAILED", message = second,
+                                cycles_completed = completedCycles,
+                                total_clicks = completedCycles * 2 + 1
+                            });
+                    }
+
+                    completedCycles++;
+                    if (count > 0 && completedCycles >= count) break;
+                    await Task.Delay(intervalMs, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    ok = false, code = "CANCELLED", message = "自动点击已被急停取消。",
+                    cycles_completed = completedCycles,
+                    total_clicks = completedCycles * (mode == "double" ? 2 : 1)
+                });
+            }
+
+            return JsonSerializer.Serialize(new
+            {
+                ok = true, cycles_completed = completedCycles,
+                total_clicks = completedCycles * (mode == "double" ? 2 : 1),
+                click_mode = mode, interval_ms = intervalMs, count,
+                message = count == 0 ? "持续点击已停止。" : "自动点击已完成。"
+            });
         }
 
         if (type == "move_mouse")
