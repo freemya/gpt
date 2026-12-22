@@ -285,10 +285,18 @@ internal sealed class MainForm : Form
                 return;
             }
             string taskId = t["task_id"]?.GetValue<string>() ?? "";
-            if (!Guid.TryParse(taskId, out _) || taskStates.Contains(taskId) || !receivedTaskIds.Add(taskId))
+            if (!Guid.TryParse(taskId, out Guid parsedTaskId))
             {
                 SetStatus("任务编号无效或重复，已拒绝");
-                AppendLog("拒绝无效/重复任务编号：" + taskId);
+                AppendLog("拒绝无效任务编号：" + taskId);
+                return;
+            }
+            taskId = parsedTaskId.ToString("D");
+            t["task_id"] = taskId;
+            if (taskStates.Contains(taskId) || !receivedTaskIds.Add(taskId))
+            {
+                SetStatus("任务编号无效或重复，已拒绝");
+                AppendLog("拒绝重复任务编号：" + taskId);
                 return;
             }
             var captured = (JsonObject)t.DeepClone();
