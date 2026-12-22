@@ -31,6 +31,10 @@ internal sealed class MainForm : Form
     private readonly Button emergencyStop = MakeButton("■  急停");
     private readonly TaskStateStore taskStates = new();
     private CancellationTokenSource? activeTaskCancellation;
+    private Task? activeExecutionTask;
+    private bool closeAfterExecution;
+    private bool allowClose;
+    private bool closingRequested;
     private bool queuePaused;
     private bool isExecuting;
     private bool autoRunEnabled = true;
@@ -117,7 +121,7 @@ internal sealed class MainForm : Form
             }
         };
         autoRunToggle.Click += (_, _) => ToggleAutoRun();
-        run.Click += async (_, _) => await ExecutePending();
+        run.Click += async (_, _) => await StartExecution();
         pauseQueue.Click += (_, _) => ToggleQueuePause();
         emergencyStop.Click += (_, _) => EmergencyStop();
         sendBack.Click += async (_, _) => await ReturnResult(true);
@@ -125,6 +129,21 @@ internal sealed class MainForm : Form
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = persistentLog.DirectoryPath, UseShellExecute = true }); }
             catch (Exception ex) { SetStatus("无法打开日志目录：" + ex.Message); }
+        };
+        FormClosing += (_, e) =>
+        {
+            closingRequested = true;
+            queuePaused = true;
+            if (activeExecutionTask is { IsCompleted: false })
+            {
+                e.Cancel = true;
+                activeTaskCancellation?.Cancel();
+                if (!closeAfterExecution)
+                {
+                    closeAfterExecution = true;
+                    _ = CloseWhenExecutionStopsAsync();
+                }
+            }
         };
         FormClosed += (_, _) => persistentLog.Dispose();
         KeyDown += (_, e) =>
@@ -352,6 +371,13 @@ internal sealed class MainForm : Form
         catch (Exception ex) { SetStatus("任务解析失败：" + ex.Message); }
     }
 
+    private Task StartExecution()
+    {
+        if (isExecuting) return activeExecutionTask ?? Task.CompletedTask;
+        activeExecutionTask = ExecutePending();
+        return activeExecutionTask;
+    }
+
     private async Task ExecutePending()
     {
         if (pending is null || isExecuting || queuePaused) return;
@@ -449,6 +475,20 @@ internal sealed class MainForm : Form
         }
     }
 
+    private async Task CloseWhenExecutionStopsAsync()
+    {
+        try
+        {
+            if (activeExecutionTask is not null) await activeExecutionTask;
+        }
+        catch { }
+        if (!IsDisposed)
+        {
+            allowClose = true;
+            Close();
+        }
+    }
+
     private void ToggleQueuePause()
     {
         queuePaused = !queuePaused;
@@ -477,14 +517,14 @@ internal sealed class MainForm : Form
 
     private void ScheduleAutoRun()
     {
-        if (!autoRunEnabled || queuePaused || isExecuting || pending is null || autoRunScheduled || IsDisposed)
+        if (!autoRunEnabled || queuePaused || isExecuting || closingRequested || pending is null || autoRunScheduled || IsDisposed)
             return;
         autoRunScheduled = true;
         BeginInvoke(new Action(async () =>
         {
             autoRunScheduled = false;
-            if (autoRunEnabled && !queuePaused && !isExecuting && pending is not null)
-                await ExecutePending();
+            if (autoRunEnabled && !queuePaused && !isExecuting && !closingRequested && pending is not null)
+                await StartExecution();
         }));
     }
 
@@ -624,7 +664,7 @@ internal sealed class MainForm : Form
 
     private async Task ReturnResult(bool send)
     {
-        if (string.IsNullOrWhiteSpace(lastResult) || web.CoreWebView2 is null) return;
+        if (closingRequested || string.IsNullOrWhiteSpace(lastResult) || web.CoreWebView2 is null) return;
         string payload = "本地小助手执行结果（任务编号：" + (lastResultTaskId ?? "unknown") + "）：\n" + lastResult;
         sendBack.Enabled = false;
         try
@@ -660,6 +700,7 @@ internal sealed class MainForm : Form
             int beforeCount = -1;
             for (int attempt = 0; attempt < 40; attempt++)
             {
+                if (closingRequested) return;
                 string clickScript = @"(()=>{const stop=Array.from(document.querySelectorAll('button')).some(x=>x.getClientRects().length&&(x.getAttribute('data-testid')==='stop-button'||/stop generating|停止生成/i.test(x.getAttribute('aria-label')||'')));if(stop)return 'BUSY';const b=Array.from(document.querySelectorAll('button')).find(x=>x.getClientRects().length&&(x.getAttribute('data-testid')==='send-button'||/send message|发送消息/i.test(x.getAttribute('aria-label')||'')));if(!b||b.disabled)return 'NOT_READY';const n=document.querySelectorAll('[data-message-author-role=""user""]').length;b.click();return 'CLICKED:'+n;})();";
                 string raw = await web.CoreWebView2.ExecuteScriptAsync(clickScript);
                 clickOutcome = JsonSerializer.Deserialize<string>(raw) ?? "";
@@ -681,6 +722,7 @@ internal sealed class MainForm : Form
             }
 
             await Task.Delay(1500);
+            if (closingRequested) return;
             string verifyScript = @"(()=>{const n=document.querySelectorAll('[data-message-author-role=""user""]').length;const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);const value=ed?(ed.tagName==='TEXTAREA'?ed.value:(ed.innerText||ed.textContent||'')):null;return n+'|'+(ed&&value.trim().length===0?'1':'0');})();";
             string verifyRaw = await web.CoreWebView2.ExecuteScriptAsync(verifyScript);
             string verify = JsonSerializer.Deserialize<string>(verifyRaw) ?? "";
