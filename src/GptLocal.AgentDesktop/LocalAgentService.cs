@@ -147,6 +147,7 @@ list_processes: 列出当前进程名称和 PID。
 
     public async Task<string> RunAsync(JsonObject task, Func<string, bool> confirm, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         string type = task["type"]?.GetValue<string>() ?? "";
         string relativePath = task["path"]?.GetValue<string>() ?? "";
 
@@ -200,6 +201,7 @@ list_processes: 列出当前进程名称和 PID。
             if (button is not ("left" or "right"))
                 return JsonSerializer.Serialize(new { ok = false, code = "INVALID_MOUSE_BUTTON", message = "button 只允许 left 或 right。" });
 
+            cancellationToken.ThrowIfCancellationRequested();
             string firstClick = GptLocal.Desktop.WindowsControl.Click(x, y, button);
             if (type == "double_click")
             {
@@ -212,6 +214,7 @@ list_processes: 列出当前进程名称和 PID。
 
         if (type == "move_mouse")
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int x = task["x"]?.GetValue<int>() ?? -1;
             int y = task["y"]?.GetValue<int>() ?? -1;
             string result = GptLocal.Desktop.DesktopAutomationTools.MoveMouse(x, y);
@@ -220,6 +223,7 @@ list_processes: 列出当前进程名称和 PID。
 
         if (type == "scroll")
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int x = task["x"]?.GetValue<int>() ?? -1;
             int y = task["y"]?.GetValue<int>() ?? -1;
             int delta = task["delta"]?.GetValue<int>() ?? 0;
@@ -229,6 +233,7 @@ list_processes: 列出当前进程名称和 PID。
 
         if (type == "drag")
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int fromX = task["from_x"]?.GetValue<int>() ?? -1;
             int fromY = task["from_y"]?.GetValue<int>() ?? -1;
             int toX = task["to_x"]?.GetValue<int>() ?? -1;
@@ -301,6 +306,7 @@ list_processes: 列出当前进程名称和 PID。
             if (!confirm($"写入文件：{file}\n字节数：{bytes.Length}\n覆盖前会创建备份。"))
                 return JsonSerializer.Serialize(new { ok = false, code = "USER_CANCELLED", message = "用户取消写入" });
 
+            cancellationToken.ThrowIfCancellationRequested();
             string parent = Path.GetDirectoryName(file)!;
             Directory.CreateDirectory(parent);
             EnsureNoReparsePoints(Root, file);
@@ -312,6 +318,7 @@ list_processes: 列出当前进程名称和 PID。
                 backupCreated = true;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             string temporary = file + ".tmp-" + Guid.NewGuid().ToString("N");
             try
             {
