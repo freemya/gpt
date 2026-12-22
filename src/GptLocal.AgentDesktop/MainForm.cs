@@ -301,7 +301,7 @@ internal sealed class MainForm : Form
             }
             var captured = (JsonObject)t.DeepClone();
             string taskType = captured["type"]?.GetValue<string>() ?? "unknown";
-            if (pending is null && !isExecuting)
+            if (pending is null && !isExecuting && queuedTasks.Count == 0)
             {
                 pending = captured;
                 lastTaskId = taskId;
@@ -433,10 +433,10 @@ internal sealed class MainForm : Form
         int discarded = queuedTasks.Count;
         queuedTasks.Clear();
         pending = null;
-        queuePaused = false;
+        queuePaused = true;
         activeTaskCancellation?.Cancel();
         taskBox.Clear();
-        pauseQueue.Text = "Ⅱ  暂停队列";
+        pauseQueue.Text = "▶  继续队列";
         taskState.Text = isExecuting ? "■  正在取消当前任务…" : "■  已急停";
         taskState.ForeColor = Color.FromArgb(238, 126, 126);
         AppendLog($"急停：已清空 {discarded} 项排队任务，并请求取消当前任务");
