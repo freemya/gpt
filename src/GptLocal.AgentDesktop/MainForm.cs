@@ -556,6 +556,7 @@ internal sealed class MainForm : Form
     {
         while (queuePaused)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             TaskCompletionSource<bool> signal = queueResumeSignal;
             await signal.Task.WaitAsync(cancellationToken);
         }
@@ -663,7 +664,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            queuePaused = true;
+            SetQueuePaused(true);
             pauseQueue.Text = "▶  继续队列";
             AppendLog("任务状态保存失败，自动队列已暂停：" + ex.Message);
             SetStatus("任务状态无法持久化，已暂停自动执行");
@@ -680,7 +681,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            queuePaused = true;
+            SetQueuePaused(true);
             pauseQueue.Text = "▶  继续队列";
             AppendLog("任务状态保存失败，自动队列已暂停：" + ex.Message);
             SetStatus("任务状态无法持久化，已暂停自动执行");
