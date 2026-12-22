@@ -23,7 +23,7 @@ internal sealed partial class MainForm
     private readonly Button readClipboard = MakeButton("读取并检查剪贴板");
     private string lastErrorDetail = "暂无记录";
 
-    private Control BuildDiagnosticsPage()
+    private TabPage BuildDiagnosticsPage()
     {
         var page = new TabPage("诊断 / 剪贴板") { BackColor = PanelBg, Padding = new Padding(8) };
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10, BackColor = PanelBg };
