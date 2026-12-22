@@ -186,7 +186,9 @@ list_processes: 列出当前进程名称和 PID。
             if (type == "type_text")
             {
                 string input = task["text"]?.GetValue<string>() ?? "";
-                string result = GptLocal.Desktop.WindowsControl.TypeText(input);
+                string result = await Task.Run(
+                    () => GptLocal.Desktop.WindowsControl.TypeText(input, cancellationToken),
+                    CancellationToken.None);
                 return JsonSerializer.Serialize(new
                 {
                     ok = result.StartsWith("已输入 ", StringComparison.Ordinal),
@@ -270,7 +272,9 @@ list_processes: 列出当前进程名称和 PID。
             string button = task["button"]?.GetValue<string>() ?? "left";
             if (button is not ("left" or "right"))
                 return JsonSerializer.Serialize(new { ok = false, code = "INVALID_MOUSE_BUTTON", message = "button 只允许 left 或 right。" });
-            string result = GptLocal.Desktop.DesktopAutomationTools.Drag(fromX, fromY, toX, toY, button);
+            string result = await Task.Run(
+                () => GptLocal.Desktop.DesktopAutomationTools.Drag(fromX, fromY, toX, toY, button, cancellationToken),
+                CancellationToken.None);
             return JsonSerializer.Serialize(new { ok = result.StartsWith("已完成", StringComparison.Ordinal), result });
         }
 
