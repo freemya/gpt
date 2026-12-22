@@ -896,6 +896,17 @@ internal sealed class MainForm : Form
         TextAlign = ContentAlignment.MiddleLeft
     };
 
+    private static ComboBox MakeOptionCombo() => new()
+    {
+        DropDownStyle = ComboBoxStyle.DropDownList,
+        FlatStyle = FlatStyle.Flat,
+        BackColor = Raised,
+        ForeColor = Color.White,
+        Font = new Font("Segoe UI", 8, FontStyle.Regular),
+        Height = 28,
+        Margin = new Padding(2, 0, 2, 0)
+    };
+
     private static Button MakeButton(string text, bool primary = false)
     {
         var button = new Button
