@@ -21,7 +21,7 @@ jobs:
         run: dotnet publish src/GptLocal.AgentDesktop/GptLocal.AgentDesktop.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish-small
       - name: Package compact build
         shell: pwsh
-        run: Compress-Archive -Path publish-small\\* -DestinationPath GPT-Local-Agent-Preview-Small-win-x64.zip
+        run: Compress-Archive -Path publish-small\* -DestinationPath GPT-Local-Agent-Preview-Small-win-x64.zip
       - name: Upload compact build
         uses: actions/upload-artifact@v4
         with:
@@ -32,7 +32,7 @@ jobs:
         run: dotnet publish src/GptLocal.AgentDesktop/GptLocal.AgentDesktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish-portable
       - name: Package portable build
         shell: pwsh
-        run: Compress-Archive -Path publish-portable\\* -DestinationPath GPT-Local-Agent-Preview-win-x64.zip
+        run: Compress-Archive -Path publish-portable\* -DestinationPath GPT-Local-Agent-Preview-win-x64.zip
       - name: Upload portable build
         uses: actions/upload-artifact@v4
         with:
