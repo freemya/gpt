@@ -324,8 +324,25 @@ list_processes: 列出当前进程名称和 PID。
                 if (File.Exists(temporary)) File.Delete(temporary);
             }
 
-            string hash = Convert.ToHexString(SHA256.HashData(bytes));
-            return JsonSerializer.Serialize(new { ok = true, path = relativePath, bytes_written = bytes.Length, sha256 = hash, backup_created = backupCreated });
+            string expectedHash = Convert.ToHexString(SHA256.HashData(bytes));
+            byte[] writtenBytes = await File.ReadAllBytesAsync(file, cancellationToken);
+            string actualHash = Convert.ToHexString(SHA256.HashData(writtenBytes));
+            bool verified = writtenBytes.Length == bytes.Length &&
+                string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase);
+
+            return JsonSerializer.Serialize(new
+            {
+                ok = verified,
+                code = verified ? null : "WRITE_VERIFY_FAILED",
+                path = relativePath,
+                bytes_written = bytes.Length,
+                bytes_verified = writtenBytes.Length,
+                sha256 = actualHash,
+                expected_sha256 = expectedHash,
+                verified,
+                backup_created = backupCreated,
+                message = verified ? "文件写入后重新读取校验通过。" : "文件已写入，但重新读取后的长度或 SHA-256 不匹配。"
+            });
         }
 
         return JsonSerializer.Serialize(new { ok = false, code = "UNSUPPORTED_TASK", message = "不支持的任务类型：" + type });
