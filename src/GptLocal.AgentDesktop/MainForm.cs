@@ -120,7 +120,7 @@ internal sealed class MainForm : Form
         run.Click += async (_, _) => await ExecutePending();
         pauseQueue.Click += (_, _) => ToggleQueuePause();
         emergencyStop.Click += (_, _) => EmergencyStop();
-        sendBack.Click += async (_, _) => await ReturnResult(false);
+        sendBack.Click += async (_, _) => await ReturnResult(true);
         openLogs.Click += (_, _) =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = persistentLog.DirectoryPath, UseShellExecute = true }); }
@@ -391,8 +391,9 @@ internal sealed class MainForm : Form
             AppendLog((resultOk ? "任务执行完成" : "任务执行未通过") +
                 "，结果摘要：" + SummarizeTaskResult(lastResult));
             SetStatus(resultOk
-                ? "执行完成 · 可以回传 ChatGPT"
-                : "任务返回失败状态 · 请检查结果后再回传");
+                ? "执行完成 · 正在自动回传 ChatGPT"
+                : "任务返回失败状态 · 正在回传结果");
+            await ReturnResult(true);
         }
         catch (OperationCanceledException)
         {
@@ -404,16 +405,21 @@ internal sealed class MainForm : Form
             taskState.Text = "■  任务已取消";
             taskState.ForeColor = Color.FromArgb(238, 180, 100);
             AppendLog("任务已取消：" + executingTaskId);
-            SetStatus("任务已急停取消");
+            SetStatus("任务已急停取消 · 正在回传取消结果");
+            await ReturnResult(true);
         }
         catch (Exception ex)
         {
             RecordTaskState(executingTaskId, "FAILED", executingTaskType);
-            resultBox.Text = ex.ToString();
+            lastResult = JsonSerializer.Serialize(new { ok = false, code = "EXECUTION_FAILED", message = ex.Message });
+            lastResultTaskId = executingTaskId;
+            resultBox.Text = lastResult;
+            sendBack.Enabled = true;
             taskState.Text = "✕  执行失败";
             taskState.ForeColor = Color.FromArgb(238, 126, 126);
             AppendLog("执行失败：" + ex.Message);
-            SetStatus("执行失败");
+            SetStatus("执行失败 · 正在回传错误");
+            await ReturnResult(true);
         }
         finally
         {
@@ -597,11 +603,78 @@ internal sealed class MainForm : Form
     {
         if (string.IsNullOrWhiteSpace(lastResult) || web.CoreWebView2 is null) return;
         string payload = "本地小助手执行结果（任务编号：" + (lastResultTaskId ?? "unknown") + "）：\n" + lastResult;
-        string json = JsonSerializer.Serialize(payload);
-        string script = @"(()=>{const text=" + json + @";const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);if(!ed)return 'NO_EDITOR';ed.focus();if(ed.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ed,text);ed.dispatchEvent(new Event('input',{bubbles:true}));}else{document.execCommand('insertText',false,text);ed.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}if(" + (send ? "true" : "false") + @"){setTimeout(()=>{const b=Array.from(document.querySelectorAll('button')).find(x=>x.getClientRects().length&&(x.getAttribute('data-testid')==='send-button'||/send message|发送消息/i.test(x.getAttribute('aria-label')||'')));if(b&&!b.disabled)b.click();},300);}return 'OK';})();";
-        string outcome = await web.CoreWebView2.ExecuteScriptAsync(script);
-        if (outcome.Contains("NO_EDITOR")) { Clipboard.SetText(payload); SetStatus("找不到输入框，结果已复制，请手动粘贴"); }
-        else { SetStatus(send ? "结果已填入并尝试发送" : "结果已填入输入框，请检查后发送"); AppendLog("执行结果已回传输入框"); }
+        sendBack.Enabled = false;
+        try
+        {
+            string json = JsonSerializer.Serialize(payload);
+            string fillScript = @"(()=>{const text=" + json + @";const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);if(!ed)return 'NO_EDITOR';ed.focus();if(ed.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ed,text);ed.dispatchEvent(new Event('input',{bubbles:true}));}else{document.execCommand('insertText',false,text);ed.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}return 'FILLED';})();";
+            string fillOutcome = await web.CoreWebView2.ExecuteScriptAsync(fillScript);
+            if (fillOutcome.Contains("NO_EDITOR"))
+            {
+                Clipboard.SetText(payload);
+                sendBack.Enabled = true;
+                SetStatus("找不到 ChatGPT 输入框，结果已复制到剪贴板");
+                AppendLog("回传未发送：找不到输入框，结果已复制");
+                return;
+            }
+
+            if (!send)
+            {
+                sendBack.Enabled = true;
+                SetStatus("结果已填入 ChatGPT 输入框");
+                return;
+            }
+
+            await Task.Delay(250);
+            string clickOutcome = "";
+            int beforeCount = -1;
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                string clickScript = @"(()=>{const stop=Array.from(document.querySelectorAll('button')).some(x=>x.getClientRects().length&&(x.getAttribute('data-testid')==='stop-button'||/stop generating|停止生成/i.test(x.getAttribute('aria-label')||'')));if(stop)return 'BUSY';const b=Array.from(document.querySelectorAll('button')).find(x=>x.getClientRects().length&&(x.getAttribute('data-testid')==='send-button'||/send message|发送消息/i.test(x.getAttribute('aria-label')||'')));if(!b||b.disabled)return 'NOT_READY';const n=document.querySelectorAll('[data-message-author-role=""user""]').length;b.click();return 'CLICKED:'+n;})();";
+                string raw = await web.CoreWebView2.ExecuteScriptAsync(clickScript);
+                clickOutcome = JsonSerializer.Deserialize<string>(raw) ?? "";
+                if (clickOutcome.StartsWith("CLICKED:", StringComparison.Ordinal))
+                {
+                    int.TryParse(clickOutcome["CLICKED:".Length..], out beforeCount);
+                    break;
+                }
+                await Task.Delay(500);
+            }
+
+            if (beforeCount < 0)
+            {
+                sendBack.Enabled = true;
+                SetStatus("结果已填入，但 ChatGPT 尚未就绪，未确认发送");
+                AppendLog("回传等待超时：未找到可用发送按钮，结果保留在输入框");
+                return;
+            }
+
+            await Task.Delay(1500);
+            string verifyScript = @"(()=>{const n=document.querySelectorAll('[data-message-author-role=""user""]').length;const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);const value=ed?(ed.tagName==='TEXTAREA'?ed.value:(ed.innerText||ed.textContent||'')):'';return n+'|'+(value.trim().length===0?'1':'0');})();";
+            string verifyRaw = await web.CoreWebView2.ExecuteScriptAsync(verifyScript);
+            string verify = JsonSerializer.Deserialize<string>(verifyRaw) ?? "";
+            string[] parts = verify.Split('|');
+            int afterCount = parts.Length > 0 && int.TryParse(parts[0], out int parsedCount) ? parsedCount : beforeCount;
+            bool composerCleared = parts.Length > 1 && parts[1] == "1";
+            if (afterCount > beforeCount || composerCleared)
+            {
+                sendBack.Enabled = false;
+                SetStatus("执行结果已发送并确认");
+                AppendLog("执行结果已发送到 ChatGPT，并检测到发送完成");
+            }
+            else
+            {
+                sendBack.Enabled = true;
+                SetStatus("发送状态无法确认，结果仍保留在输入框");
+                AppendLog("执行结果发送未确认；保留手动重试入口");
+            }
+        }
+        catch (Exception ex)
+        {
+            sendBack.Enabled = true;
+            SetStatus("回传失败：" + ex.Message);
+            AppendLog("回传失败：" + ex.Message);
+        }
     }
 
     private void AppendLog(string message)
