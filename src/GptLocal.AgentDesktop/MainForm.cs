@@ -599,6 +599,8 @@ internal sealed class MainForm : Form
         }
         pauseQueue.Text = queuePaused ? "▶  继续队列" : "Ⅱ  暂停队列";
         AppendLog(queuePaused ? "队列已暂停；自动点击会在下一次点击前暂停，其他原子操作安全结束" : "队列已继续");
+        if (isExecuting && pending?["type"]?.GetValue<string>() == "auto_click")
+            taskState.Text = queuePaused ? "Ⅱ  自动点击已暂停" : "◌  自动点击运行中";
         SetStatus(queuePaused ? "队列暂停中" : "队列已恢复");
         UpdateExecutionControls();
         if (!queuePaused) ScheduleAutoRun();
