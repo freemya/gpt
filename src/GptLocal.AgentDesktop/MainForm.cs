@@ -491,12 +491,18 @@ internal sealed class MainForm : Form
     private void EmergencyStop()
     {
         int discarded = queuedTasks.Count;
+        var cancelledTasks = new List<(string TaskId, string State, string Type)>();
         if (pending is not null)
-            RecordTaskState(pending["task_id"]?.GetValue<string>() ?? "unknown", "CANCELLED",
-                pending["type"]?.GetValue<string>() ?? "unknown");
+            cancelledTasks.Add((
+                pending["task_id"]?.GetValue<string>() ?? "unknown",
+                "CANCELLED",
+                pending["type"]?.GetValue<string>() ?? "unknown"));
         foreach (var queued in queuedTasks)
-            RecordTaskState(queued["task_id"]?.GetValue<string>() ?? "unknown", "CANCELLED",
-                queued["type"]?.GetValue<string>() ?? "unknown");
+            cancelledTasks.Add((
+                queued["task_id"]?.GetValue<string>() ?? "unknown",
+                "CANCELLED",
+                queued["type"]?.GetValue<string>() ?? "unknown"));
+        if (cancelledTasks.Count > 0) RecordTaskStates(cancelledTasks);
         queuedTasks.Clear();
         pending = null;
         queuePaused = true;
@@ -508,6 +514,23 @@ internal sealed class MainForm : Form
         AppendLog($"急停：已清空 {discarded} 项排队任务，并请求取消当前任务");
         SetStatus("急停已触发；当前操作正在取消");
         UpdateExecutionControls();
+    }
+
+    private bool RecordTaskStates(IEnumerable<(string TaskId, string State, string Type)> updates)
+    {
+        try
+        {
+            taskStates.SetStates(updates);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            queuePaused = true;
+            pauseQueue.Text = "▶  继续队列";
+            AppendLog("任务状态保存失败，自动队列已暂停：" + ex.Message);
+            SetStatus("任务状态无法持久化，已暂停自动执行");
+            return false;
+        }
     }
 
     private bool RecordTaskState(string taskId, string state, string type)
