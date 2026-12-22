@@ -607,7 +607,7 @@ internal sealed class MainForm : Form
         try
         {
             string json = JsonSerializer.Serialize(payload);
-            string fillScript = @"(()=>{const text=" + json + @";const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);if(!ed)return 'NO_EDITOR';ed.focus();if(ed.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ed,text);ed.dispatchEvent(new Event('input',{bubbles:true}));}else{document.execCommand('insertText',false,text);ed.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}return 'FILLED';})();";
+            string fillScript = @"(()=>{const text=" + json + @";const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);if(!ed)return 'NO_EDITOR';const current=ed.tagName==='TEXTAREA'?ed.value:(ed.innerText||ed.textContent||'');if(current.trim())return 'EDITOR_NOT_EMPTY';ed.focus();if(ed.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ed,text);ed.dispatchEvent(new Event('input',{bubbles:true}));}else{document.execCommand('insertText',false,text);ed.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}return 'FILLED';})();";
             string fillOutcome = await web.CoreWebView2.ExecuteScriptAsync(fillScript);
             if (fillOutcome.Contains("NO_EDITOR"))
             {
@@ -615,6 +615,13 @@ internal sealed class MainForm : Form
                 sendBack.Enabled = true;
                 SetStatus("找不到 ChatGPT 输入框，结果已复制到剪贴板");
                 AppendLog("回传未发送：找不到输入框，结果已复制");
+                return;
+            }
+            if (fillOutcome.Contains("EDITOR_NOT_EMPTY"))
+            {
+                sendBack.Enabled = true;
+                SetStatus("ChatGPT 输入框已有草稿，为避免覆盖，结果未自动发送");
+                AppendLog("回传暂停：输入框已有内容，未覆盖用户草稿");
                 return;
             }
 
@@ -635,7 +642,8 @@ internal sealed class MainForm : Form
                 clickOutcome = JsonSerializer.Deserialize<string>(raw) ?? "";
                 if (clickOutcome.StartsWith("CLICKED:", StringComparison.Ordinal))
                 {
-                    int.TryParse(clickOutcome["CLICKED:".Length..], out beforeCount);
+                    if (int.TryParse(clickOutcome["CLICKED:".Length..], out int parsedBefore))
+                        beforeCount = parsedBefore;
                     break;
                 }
                 await Task.Delay(500);
@@ -650,7 +658,7 @@ internal sealed class MainForm : Form
             }
 
             await Task.Delay(1500);
-            string verifyScript = @"(()=>{const n=document.querySelectorAll('[data-message-author-role=""user""]').length;const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);const value=ed?(ed.tagName==='TEXTAREA'?ed.value:(ed.innerText||ed.textContent||'')):'';return n+'|'+(value.trim().length===0?'1':'0');})();";
+            string verifyScript = @"(()=>{const n=document.querySelectorAll('[data-message-author-role=""user""]').length;const ed=Array.from(document.querySelectorAll('[contenteditable=""true""][role=""textbox""],textarea')).find(x=>x.getClientRects().length&&!x.disabled);const value=ed?(ed.tagName==='TEXTAREA'?ed.value:(ed.innerText||ed.textContent||'')):null;return n+'|'+(ed&&value.trim().length===0?'1':'0');})();";
             string verifyRaw = await web.CoreWebView2.ExecuteScriptAsync(verifyScript);
             string verify = JsonSerializer.Deserialize<string>(verifyRaw) ?? "";
             string[] parts = verify.Split('|');
