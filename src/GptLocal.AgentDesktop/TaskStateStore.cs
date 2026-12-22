@@ -9,7 +9,7 @@ internal sealed class TaskStateStore
     private readonly string path = Path.Combine(@"D:\GPTLocalAgentData", "task-states.json");
     private Dictionary<string, TaskStateRecord> records = new(StringComparer.Ordinal);
 
-    private sealed record TaskStateRecord(string State, string Type, DateTimeOffset UpdatedAt);
+    public sealed record TaskStateRecord(string State, string Type, DateTimeOffset UpdatedAt);
 
     public TaskStateStore()
     {
