@@ -33,7 +33,6 @@ internal sealed class MainForm : Form
     private CancellationTokenSource? activeTaskCancellation;
     private Task? activeExecutionTask;
     private bool closeAfterExecution;
-    private bool allowClose;
     private bool closingRequested;
     private bool queuePaused;
     private bool isExecuting;
@@ -484,7 +483,6 @@ internal sealed class MainForm : Form
         catch { }
         if (!IsDisposed)
         {
-            allowClose = true;
             Close();
         }
     }
