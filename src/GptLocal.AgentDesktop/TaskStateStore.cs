@@ -16,13 +16,15 @@ internal sealed class TaskStateStore
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         try
         {
+            if (File.Exists(path) &&
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("任务状态文件是符号链接或重解析点，已拒绝读取。");
+
             records = JsonSerializer.Deserialize<Dictionary<string, TaskStateRecord>>(
                 File.ReadAllText(path)) ?? new(StringComparer.Ordinal);
         }
         catch (FileNotFoundException) { }
         catch (DirectoryNotFoundException) { }
-        catch (JsonException) { }
-        catch (IOException) { }
 
         bool changed = false;
         foreach (string id in records.Keys.ToArray())
@@ -64,10 +66,25 @@ internal sealed class TaskStateStore
 
     private void SaveCore()
     {
-        string temporary = path + ".tmp";
-        string json = JsonSerializer.Serialize(records);
-        File.WriteAllText(temporary, json);
-        if (File.Exists(path)) File.Replace(temporary, path, null);
-        else File.Move(temporary, path);
+        if (File.Exists(path) &&
+            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("任务状态文件是符号链接或重解析点，已拒绝覆盖。");
+
+        string temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, records);
+                stream.Flush(true);
+            }
+
+            if (File.Exists(path)) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
     }
 }
