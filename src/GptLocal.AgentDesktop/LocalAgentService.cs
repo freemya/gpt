@@ -214,6 +214,13 @@ list_processes: 列出当前进程名称和 PID。
 
         if (type == "move_mouse")
         {
+            string title = task["window_title"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrWhiteSpace(title))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_TITLE_REQUIRED", message = "鼠标移动必须提供 window_title。" });
+            string activation = GptLocal.Desktop.WindowsControl.ActivateWindow(title);
+            if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
+            await Task.Delay(250, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             int x = task["x"]?.GetValue<int>() ?? -1;
             int y = task["y"]?.GetValue<int>() ?? -1;
@@ -223,6 +230,13 @@ list_processes: 列出当前进程名称和 PID。
 
         if (type == "scroll")
         {
+            string title = task["window_title"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrWhiteSpace(title))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_TITLE_REQUIRED", message = "滚动操作必须提供 window_title。" });
+            string activation = GptLocal.Desktop.WindowsControl.ActivateWindow(title);
+            if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
+            await Task.Delay(250, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             int x = task["x"]?.GetValue<int>() ?? -1;
             int y = task["y"]?.GetValue<int>() ?? -1;
@@ -233,6 +247,13 @@ list_processes: 列出当前进程名称和 PID。
 
         if (type == "drag")
         {
+            string title = task["window_title"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrWhiteSpace(title))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_TITLE_REQUIRED", message = "拖动操作必须提供 window_title。" });
+            string activation = GptLocal.Desktop.WindowsControl.ActivateWindow(title);
+            if (!activation.StartsWith("已切换到窗口：", StringComparison.Ordinal))
+                return JsonSerializer.Serialize(new { ok = false, code = "WINDOW_ACTIVATION_FAILED", message = activation });
+            await Task.Delay(250, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             int fromX = task["from_x"]?.GetValue<int>() ?? -1;
             int fromY = task["from_y"]?.GetValue<int>() ?? -1;
@@ -303,9 +324,7 @@ list_processes: 列出当前进程名称和 PID。
                 return JsonSerializer.Serialize(new { ok = false, code = "CHUNK_REQUIRED", message = "单次写入上限 1 MB；请先拆分内容，分段写入功能将在下一阶段启用。" });
             if (File.Exists(file) && !overwrite)
                 return JsonSerializer.Serialize(new { ok = false, code = "OVERWRITE_REQUIRED", message = "目标文件已存在，必须明确 overwrite=true。" });
-            if (!confirm($"写入文件：{file}\n字节数：{bytes.Length}\n覆盖前会创建备份。"))
-                return JsonSerializer.Serialize(new { ok = false, code = "USER_CANCELLED", message = "用户取消写入" });
-
+            // D 盘授权工作区内的写入自动执行；覆盖必须显式 overwrite=true，且下方始终先备份。
             cancellationToken.ThrowIfCancellationRequested();
             string parent = Path.GetDirectoryName(file)!;
             Directory.CreateDirectory(parent);
