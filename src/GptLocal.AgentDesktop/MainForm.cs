@@ -29,12 +29,16 @@ internal sealed class MainForm : Form
     private readonly Button run = MakeButton("手动执行");
     private readonly Button pauseQueue = MakeButton("Ⅱ  暂停队列");
     private readonly Button emergencyStop = MakeButton("■  急停");
+    private readonly ComboBox clickInterval = MakeOptionCombo();
+    private readonly ComboBox clickMode = MakeOptionCombo();
+    private readonly ComboBox clickCount = MakeOptionCombo();
     private readonly TaskStateStore taskStates = new();
     private CancellationTokenSource? activeTaskCancellation;
     private Task? activeExecutionTask;
     private bool closeAfterExecution;
     private bool closingRequested;
-    private bool queuePaused;
+    private volatile bool queuePaused;
+    private TaskCompletionSource<bool> queueResumeSignal = CreateCompletedQueueSignal();
     private bool isExecuting;
     private bool autoRunEnabled = true;
     private bool autoRunScheduled;
@@ -132,7 +136,7 @@ internal sealed class MainForm : Form
         FormClosing += (_, e) =>
         {
             closingRequested = true;
-            queuePaused = true;
+            SetQueuePaused(true);
             if (activeExecutionTask is { IsCompleted: false })
             {
                 e.Cancel = true;
@@ -211,17 +215,18 @@ internal sealed class MainForm : Form
 
     private void BuildConsole()
     {
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 13, BackColor = PanelBg };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 14, BackColor = PanelBg };
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 27));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 43));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
@@ -250,19 +255,49 @@ internal sealed class MainForm : Form
         executionBar.Controls.Add(pauseQueue);
         executionBar.Controls.Add(emergencyStop);
         grid.Controls.Add(executionBar, 0, 4);
-        grid.Controls.Add(MakeLabel("执行结果", Muted, 9, true), 0, 5);
+
+        clickInterval.Items.AddRange(new object[] { "0.5 秒", "1 秒", "5 秒", "10 秒" });
+        clickInterval.SelectedIndex = 1;
+        clickMode.Items.AddRange(new object[] { "左键", "右键", "双击" });
+        clickMode.SelectedIndex = 0;
+        clickCount.Items.AddRange(new object[] { "10 次", "100 次", "持续" });
+        clickCount.SelectedIndex = 0;
+        clickInterval.Width = 78;
+        clickMode.Width = 72;
+        clickCount.Width = 72;
+        var clickOptionsBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, BackColor = PanelBg, WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 3, 0, 0)
+        };
+        var intervalLabel = MakeLabel("间隔", Muted, 8, true); intervalLabel.Width = 30;
+        var modeLabel = MakeLabel("按键", Muted, 8, true); modeLabel.Width = 30;
+        var countLabel = MakeLabel("次数", Muted, 8, true); countLabel.Width = 30;
+        clickOptionsBar.Controls.Add(intervalLabel);
+        clickOptionsBar.Controls.Add(clickInterval);
+        clickOptionsBar.Controls.Add(modeLabel);
+        clickOptionsBar.Controls.Add(clickMode);
+        clickOptionsBar.Controls.Add(countLabel);
+        clickOptionsBar.Controls.Add(clickCount);
+        ApplyRounded(clickOptionsBar, 10);
+        ApplyRounded(clickInterval, 8);
+        ApplyRounded(clickMode, 8);
+        ApplyRounded(clickCount, 8);
+        grid.Controls.Add(clickOptionsBar, 0, 5);
+
+        grid.Controls.Add(MakeLabel("执行结果", Muted, 9, true), 0, 6);
         StyleOutput(resultBox);
-        grid.Controls.Add(resultBox, 0, 6);
+        grid.Controls.Add(resultBox, 0, 7);
         sendBack.Dock = DockStyle.Fill;
         sendBack.Enabled = false;
-        grid.Controls.Add(sendBack, 0, 7);
-        grid.Controls.Add(MakeLabel("运行日志", Muted, 9, true), 0, 8);
+        grid.Controls.Add(sendBack, 0, 8);
+        grid.Controls.Add(MakeLabel("运行日志", Muted, 9, true), 0, 9);
         StyleOutput(logBox);
-        grid.Controls.Add(logBox, 0, 9);
-        grid.Controls.Add(status, 0, 10);
+        grid.Controls.Add(logBox, 0, 10);
+        grid.Controls.Add(status, 0, 11);
         openLogs.Dock = DockStyle.Fill;
-        grid.Controls.Add(openLogs, 0, 11);
-        grid.Controls.Add(MakeLabel("Ctrl + Shift + Space  ·  显示/隐藏控制台", Muted, 8), 0, 12);
+        grid.Controls.Add(openLogs, 0, 12);
+        grid.Controls.Add(MakeLabel("Ctrl + Shift + Space  ·  显示/隐藏控制台", Muted, 8), 0, 13);
         ApplyRounded(executionBar, 12);
         consolePanel.Controls.Add(grid);
         ApplyRounded(consolePanel, 18);
@@ -339,6 +374,7 @@ internal sealed class MainForm : Form
             }
             var captured = (JsonObject)t.DeepClone();
             string taskType = captured["type"]?.GetValue<string>() ?? "unknown";
+            if (taskType == "auto_click") ApplyAutoClickOptions(captured);
             if (pending is null && !isExecuting && queuedTasks.Count == 0)
             {
                 pending = captured;
@@ -403,21 +439,28 @@ internal sealed class MainForm : Form
         try
         {
             AppendLog("任务动作：" + DescribeTaskAction(executingTask));
-            lastResult = await agent.RunAsync(executingTask, msg => MessageBox.Show(this, msg, "本地操作确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes, activeTaskCancellation.Token);
+            lastResult = await agent.RunAsync(
+                executingTask,
+                msg => MessageBox.Show(this, msg, "本地操作确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes,
+                activeTaskCancellation.Token,
+                WaitIfQueueResumedAsync);
             lastResultTaskId = executingTaskId;
             resultBox.Text = lastResult;
             sendBack.Enabled = true;
+            bool resultCancelled = IsTaskResultCancelled(lastResult);
             bool resultOk = IsTaskResultSuccessful(lastResult);
-            taskState.Text = resultOk ? "✓  任务已完成" : "⚠  任务执行未通过";
+            taskState.Text = resultCancelled ? "■  自动点击已停止" :
+                resultOk ? "✓  任务已完成" : "⚠  任务执行未通过";
             taskState.ForeColor = resultOk
                 ? Color.FromArgb(116, 205, 157)
                 : Color.FromArgb(238, 180, 100);
-            RecordTaskState(executingTaskId, resultOk ? "SUCCEEDED" : "FAILED", executingTaskType);
-            AppendLog((resultOk ? "任务执行完成" : "任务执行未通过") +
+            RecordTaskState(executingTaskId,
+                resultCancelled ? "CANCELLED" : resultOk ? "SUCCEEDED" : "FAILED",
+                executingTaskType);
+            AppendLog((resultCancelled ? "自动点击已停止" : resultOk ? "任务执行完成" : "任务执行未通过") +
                 "，结果摘要：" + SummarizeTaskResult(lastResult));
-            SetStatus(resultOk
-                ? "执行完成 · 正在自动回传 ChatGPT"
-                : "任务返回失败状态 · 正在回传结果");
+            SetStatus(resultCancelled ? "自动点击已停止 · 正在回传执行结果" :
+                resultOk ? "执行完成 · 正在自动回传 ChatGPT" : "任务返回失败状态 · 正在回传结果");
             await ReturnResult(true);
         }
         catch (OperationCanceledException)
@@ -487,9 +530,66 @@ internal sealed class MainForm : Form
         }
     }
 
+    private static TaskCompletionSource<bool> CreateCompletedQueueSignal()
+    {
+        var signal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        signal.SetResult(true);
+        return signal;
+    }
+
+    private void SetQueuePaused(bool paused)
+    {
+        if (paused == queuePaused) return;
+        if (paused)
+        {
+            queueResumeSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            queuePaused = true;
+        }
+        else
+        {
+            queuePaused = false;
+            queueResumeSignal.TrySetResult(true);
+        }
+    }
+
+    private async Task WaitIfQueueResumedAsync(CancellationToken cancellationToken)
+    {
+        while (queuePaused)
+        {
+            TaskCompletionSource<bool> signal = queueResumeSignal;
+            await signal.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    private void ApplyAutoClickOptions(JsonObject task)
+    {
+        int[] intervals = { 500, 1000, 5000, 10000 };
+        string[] modes = { "left", "right", "double" };
+        int[] counts = { 10, 100, 0 };
+        int intervalIndex = Math.Clamp(clickInterval.SelectedIndex, 0, intervals.Length - 1);
+        int modeIndex = Math.Clamp(clickMode.SelectedIndex, 0, modes.Length - 1);
+        int countIndex = Math.Clamp(clickCount.SelectedIndex, 0, counts.Length - 1);
+        task["interval_ms"] = intervals[intervalIndex];
+        task["click_mode"] = modes[modeIndex];
+        task["count"] = counts[countIndex];
+        string countLabel = counts[countIndex] == 0 ? "持续（急停可结束）" : counts[countIndex] + " 次";
+        AppendLog($"自动点击选项：{modes[modeIndex]}，间隔 {intervals[intervalIndex]}ms，次数 {countLabel}；采用本地界面设置");
+    }
+
+    private static bool IsTaskResultCancelled(string? result)
+    {
+        if (string.IsNullOrWhiteSpace(result)) return false;
+        try
+        {
+            var node = JsonNode.Parse(result) as JsonObject;
+            return node?["code"]?.GetValue<string>() == "CANCELLED";
+        }
+        catch { return false; }
+    }
+
     private void ToggleQueuePause()
     {
-        queuePaused = !queuePaused;
+        SetQueuePaused(!queuePaused);
         if (!queuePaused && pending is null && queuedTasks.Count > 0)
         {
             pending = queuedTasks.Dequeue();
@@ -497,7 +597,7 @@ internal sealed class MainForm : Form
             ShowPendingTask("◷  队列任务待执行");
         }
         pauseQueue.Text = queuePaused ? "▶  继续队列" : "Ⅱ  暂停队列";
-        AppendLog(queuePaused ? "队列已暂停；当前正在执行的原子任务会先安全结束" : "队列已继续");
+        AppendLog(queuePaused ? "队列已暂停；自动点击会在下一次点击前暂停，其他原子操作安全结束" : "队列已继续");
         SetStatus(queuePaused ? "队列暂停中" : "队列已恢复");
         UpdateExecutionControls();
         if (!queuePaused) ScheduleAutoRun();
@@ -543,7 +643,7 @@ internal sealed class MainForm : Form
         if (cancelledTasks.Count > 0) RecordTaskStates(cancelledTasks);
         queuedTasks.Clear();
         pending = null;
-        queuePaused = true;
+        SetQueuePaused(true);
         activeTaskCancellation?.Cancel();
         taskBox.Clear();
         pauseQueue.Text = "▶  继续队列";
@@ -606,6 +706,8 @@ internal sealed class MainForm : Form
             return $"press_key_combo; window={task["window_title"]?.GetValue<string>()}; keys={task["keys"]}";
         if (type == "activate_window")
             return $"activate_window; window={task["window_title"]?.GetValue<string>()}";
+        if (type == "auto_click")
+            return $"auto_click; window={task["window_title"]}; x={task["x"]}; y={task["y"]}; mode={task["click_mode"]}; interval_ms={task["interval_ms"]}; count={task["count"]}";
         if (type == "move_mouse")
             return $"move_mouse; window={task["window_title"]}; x={task["x"]}; y={task["y"]}";
         if (type == "scroll")
