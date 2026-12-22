@@ -746,6 +746,11 @@ internal sealed class MainForm : Form
                 string detail = node["result"]?.GetValue<string>() ??
                     node["message"]?.GetValue<string>() ??
                     node["code"]?.GetValue<string>() ?? "";
+                if (node["cycles_completed"] is JsonValue cyclesNode &&
+                    cyclesNode.TryGetValue<long>(out long cycles) &&
+                    node["total_clicks"] is JsonValue clicksNode &&
+                    clicksNode.TryGetValue<long>(out long clicks))
+                    detail = $"已完成 {cycles} 轮、实际点击 {clicks} 次。" + detail;
                 if (detail.Length > 180) detail = detail[..180] + "…";
                 return state + (detail.Length == 0 ? "" : "：" + detail);
             }
