@@ -24,13 +24,16 @@ internal sealed class MainForm : Form
     private readonly Label status = MakeLabel("正在初始化 ChatGPT 网页…", Muted);
     private readonly Label rootLabel = MakeLabel("", Accent);
     private readonly Label taskState = MakeLabel("等待任务", Muted);
-    private readonly Button run = MakeButton("▶  执行任务", true);
+    private readonly Button autoRunToggle = MakeButton("自动运行：开", true);
+    private readonly Button run = MakeButton("手动执行");
     private readonly Button pauseQueue = MakeButton("Ⅱ  暂停队列");
     private readonly Button emergencyStop = MakeButton("■  急停");
     private readonly TaskStateStore taskStates = new();
     private CancellationTokenSource? activeTaskCancellation;
     private bool queuePaused;
     private bool isExecuting;
+    private bool autoRunEnabled = true;
+    private bool autoRunScheduled;
     private readonly Button copy = MakeButton("复制助手协议");
     private readonly Button choose = MakeButton("选择工作目录");
     private readonly Button sendBack = MakeButton("回传到 ChatGPT");
@@ -107,6 +110,7 @@ internal sealed class MainForm : Form
                 }
             }
         };
+        autoRunToggle.Click += (_, _) => ToggleAutoRun();
         run.Click += async (_, _) => await ExecutePending();
         pauseQueue.Click += (_, _) => ToggleQueuePause();
         emergencyStop.Click += (_, _) => EmergencyStop();
@@ -205,14 +209,16 @@ internal sealed class MainForm : Form
             Dock = DockStyle.Fill, BackColor = PanelBg, WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 3, 0, 0)
         };
-        run.Width = 142;
+        autoRunToggle.Width = 88;
+        run.Width = 82;
         run.Enabled = false;
-        pauseQueue.Width = 112;
+        pauseQueue.Width = 94;
         pauseQueue.Enabled = false;
-        emergencyStop.Width = 78;
+        emergencyStop.Width = 66;
         emergencyStop.BackColor = Color.FromArgb(105, 48, 54);
         emergencyStop.FlatAppearance.BorderColor = Color.FromArgb(142, 67, 74);
         emergencyStop.Enabled = false;
+        executionBar.Controls.Add(autoRunToggle);
         executionBar.Controls.Add(run);
         executionBar.Controls.Add(pauseQueue);
         executionBar.Controls.Add(emergencyStop);
@@ -327,6 +333,7 @@ internal sealed class MainForm : Form
             if (!consoleVisible) ToggleConsole();
             AppendLog("接收任务 " + taskId + "：" + (captured["type"]?.GetValue<string>() ?? "unknown"));
             SetStatus(queuedTasks.Count > 0 ? "任务已接收并排队" : "已捕获 ChatGPT 本地任务");
+            ScheduleAutoRun();
         }
         catch (Exception ex) { SetStatus("任务解析失败：" + ex.Message); }
     }
@@ -410,6 +417,7 @@ internal sealed class MainForm : Form
                 run.Enabled = false;
             }
             UpdateExecutionControls();
+            ScheduleAutoRun();
         }
     }
 
@@ -426,6 +434,30 @@ internal sealed class MainForm : Form
         AppendLog(queuePaused ? "队列已暂停；当前正在执行的原子任务会先安全结束" : "队列已继续");
         SetStatus(queuePaused ? "队列暂停中" : "队列已恢复");
         UpdateExecutionControls();
+        if (!queuePaused) ScheduleAutoRun();
+    }
+
+    private void ToggleAutoRun()
+    {
+        autoRunEnabled = !autoRunEnabled;
+        autoRunToggle.Text = autoRunEnabled ? "自动运行：开" : "自动运行：关";
+        autoRunToggle.BackColor = autoRunEnabled ? Color.FromArgb(56, 104, 166) : Raised;
+        AppendLog(autoRunEnabled ? "自动运行模式已开启" : "自动运行模式已关闭；保留手动执行");
+        SetStatus(autoRunEnabled ? "自动运行已开启" : "自动运行已关闭");
+        if (autoRunEnabled) ScheduleAutoRun();
+    }
+
+    private void ScheduleAutoRun()
+    {
+        if (!autoRunEnabled || queuePaused || isExecuting || pending is null || autoRunScheduled || IsDisposed)
+            return;
+        autoRunScheduled = true;
+        BeginInvoke(new Action(async () =>
+        {
+            autoRunScheduled = false;
+            if (autoRunEnabled && !queuePaused && !isExecuting && pending is not null)
+                await ExecutePending();
+        }));
     }
 
     private void EmergencyStop()
