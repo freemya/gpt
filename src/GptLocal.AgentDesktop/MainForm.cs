@@ -58,8 +58,7 @@ internal sealed partial class MainForm : Form
     private sealed record WindowSizeSettings(int Width, int Height);
 
     private static string WindowSizeSettingsPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "GPTLocalAgent", "window-size.json");
+        Path.Combine(AppContext.BaseDirectory, "window-size.json");
 
     private Size LoadWindowSize()
     {
