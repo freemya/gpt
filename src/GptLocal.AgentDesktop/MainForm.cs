@@ -12,6 +12,7 @@ internal sealed partial class MainForm : Form
     private const int DwmUseImmersiveDarkMode = 20;
     private const int DwmCaptionColor = 35;
     private const int DwmTextColor = 36;
+    private const int WmNcCalcSize = 0x0083;
     private const int WmNcHitTest = 0x0084;
     private const int WsThickFrame = 0x00040000;
     private const int WmNcLButtonDown = 0x00A1;
@@ -68,6 +69,16 @@ internal sealed partial class MainForm : Form
 
     protected override void WndProc(ref Message m)
     {
+        // On Windows 10, WS_THICKFRAME normally reserves a system-drawn
+        // non-client border (the grey strip). Keep the style for native sizing,
+        // but make the client area cover the whole window while not maximized.
+        // WM_NCHITTEST below still supplies all eight native resize hit targets.
+        if (m.Msg == WmNcCalcSize && WindowState == FormWindowState.Normal)
+        {
+            m.Result = IntPtr.Zero;
+            return;
+        }
+
         if (m.Msg == WmNcHitTest && WindowState == FormWindowState.Normal &&
             GetWindowRect(Handle, out RECT bounds))
         {
