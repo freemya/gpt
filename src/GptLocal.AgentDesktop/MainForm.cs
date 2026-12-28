@@ -24,7 +24,6 @@ internal sealed partial class MainForm : Form
     private const int HtBottom = 15;
     private const int HtBottomLeft = 16;
     private const int HtBottomRight = 17;
-    private const int ResizeGrip = 12;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
