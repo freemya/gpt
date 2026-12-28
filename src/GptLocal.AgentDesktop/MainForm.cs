@@ -317,26 +317,26 @@ internal sealed partial class MainForm : Form
             // Draw a rounded one-pixel frame to match the outer window.
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var path = new GraphicsPath();
-            const int radius = 18;
+            const int radius = 14;
             int d = radius * 2;
             path.AddArc(0, 0, d, d, 180, 90);
             path.AddArc(ClientSize.Width - d - 1, 0, d, d, 270, 90);
             path.AddArc(ClientSize.Width - d - 1, ClientSize.Height - d - 1, d, d, 0, 90);
             path.AddArc(0, ClientSize.Height - d - 1, d, d, 90, 90);
             path.CloseFigure();
-            using var pen = new Pen(AppBg, 1);
+            using var pen = new Pen(Border, 1);
             e.Graphics.DrawPath(pen, path);
             if (WindowState == FormWindowState.Normal)
                 ControlPaint.DrawSizeGrip(e.Graphics, AppBg, ClientSize.Width - 18, ClientSize.Height - 18, 16, 16);
         }
     }
 
-    private static readonly Color AppBg = Color.FromArgb(10, 17, 32);
-    private static readonly Color PanelBg = Color.FromArgb(22, 34, 54);
-    private static readonly Color Raised = Color.FromArgb(35, 54, 81);
-    private static readonly Color Border = Color.FromArgb(55, 76, 105);
-    private static readonly Color Muted = Color.FromArgb(165, 185, 214);
-    private static readonly Color Accent = Color.FromArgb(105, 174, 255);
+    private static readonly Color AppBg = Color.FromArgb(11, 17, 32);
+    private static readonly Color PanelBg = Color.FromArgb(21, 31, 49);
+    private static readonly Color Raised = Color.FromArgb(27, 41, 64);
+    private static readonly Color Border = Color.FromArgb(43, 58, 82);
+    private static readonly Color Muted = Color.FromArgb(145, 162, 187);
+    private static readonly Color Accent = Color.FromArgb(101, 199, 255);
 
     private readonly WebView2 web = new() { Dock = DockStyle.Fill };
     private readonly LocalAgentService agent = new();
@@ -407,7 +407,7 @@ internal sealed partial class MainForm : Form
         logBox.Text = persistentLog.ReadRecentLines(250);
         AppendLog("程序启动；日志目录：" + persistentLog.DirectoryPath);
 
-        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.Controls.Add(BuildTopBar(), 0, 0);
@@ -423,7 +423,7 @@ internal sealed partial class MainForm : Form
         var sidebar = BuildSidebar();
         sidebar.Margin = new Padding(6);
         webCard.Controls.Add(web);
-        ApplyRounded(webCard, 16);
+        ApplyRounded(webCard, 14);
         sidebarControl = sidebar;
         body.Controls.Add(sidebar, 0, 0);
         body.Controls.Add(webCard, 1, 0);
@@ -439,7 +439,7 @@ internal sealed partial class MainForm : Form
         toggleSidebar.Text = "显示侧栏";
 
         // Round the complete outer form while retaining the native resize frame.
-        ApplyRounded(this, 18);
+        ApplyRounded(this, 14);
 
         toggleConsole.Click += (_, _) => ToggleConsole();
         toggleSidebar.Click += (_, _) => ToggleSidebar();
@@ -507,12 +507,12 @@ internal sealed partial class MainForm : Form
 
     private Control BuildTopBar()
     {
-        var bar = new Panel { Dock = DockStyle.Fill, BackColor = AppBg, Padding = new Padding(20, 0, 16, 0), Margin = new Padding(8, 6, 8, 4) };
+        var bar = new Panel { Dock = DockStyle.Fill, BackColor = AppBg, Padding = new Padding(18, 0, 14, 0), Margin = new Padding(8, 6, 8, 4) };
         
         var brand = MakeLabel("✦  GPT LOCAL AGENT", Color.White, 11, true);
         brand.Dock = DockStyle.Left;
         brand.Width = 245;
-        var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 610, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 10, 0, 0) };
+        var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 610, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 6, 0, 0) };
         var windowButtons = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 144, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 10, 0, 0) };
         Button MakeWindowButton(string glyph, string hint)
         {
@@ -561,7 +561,7 @@ internal sealed partial class MainForm : Form
         live.TextAlign = ContentAlignment.MiddleRight;
         live.Width = 140;
         right.Controls.Add(live);
-        var title = MakeLabel("工作台  /  本地自动化", Muted, 9);
+        var title = MakeLabel("ChatGPT Workspace  /  本地自动化", Muted, 9);
         title.Dock = DockStyle.Fill;
         title.TextAlign = ContentAlignment.MiddleLeft;
         bar.Controls.Add(title);
@@ -575,8 +575,8 @@ internal sealed partial class MainForm : Form
     private Control BuildSidebar()
     {
         var panel = new Panel { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(17) };
-        ApplyRounded(panel, 16);
-        ApplyRounded(projectList, 9);
+        ApplyRounded(panel, 14);
+        ApplyRounded(projectList, 7);
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = PanelBg };
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
@@ -674,10 +674,10 @@ internal sealed partial class MainForm : Form
         clickOptionsBar.Controls.Add(clickMode);
         clickOptionsBar.Controls.Add(countLabel);
         clickOptionsBar.Controls.Add(clickCount);
-        ApplyRounded(clickOptionsBar, 9);
-        ApplyRounded(clickInterval, 8);
-        ApplyRounded(clickMode, 8);
-        ApplyRounded(clickCount, 8);
+        ApplyRounded(clickOptionsBar, 7);
+        ApplyRounded(clickInterval, 7);
+        ApplyRounded(clickMode, 7);
+        ApplyRounded(clickCount, 7);
         grid.Controls.Add(clickOptionsBar, 0, 5);
 
         grid.Controls.Add(MakeLabel("执行结果", Muted, 9, true), 0, 6);
@@ -700,10 +700,10 @@ internal sealed partial class MainForm : Form
         tabs.TabPages.Add(executionPage);
         tabs.TabPages.Add(BuildDiagnosticsPage());
         consolePanel.Controls.Add(tabs);
-        ApplyRounded(consolePanel, 16);
-        ApplyRounded(taskBox, 9);
-        ApplyRounded(resultBox, 9);
-        ApplyRounded(logBox, 9);
+        ApplyRounded(consolePanel, 14);
+        ApplyRounded(taskBox, 7);
+        ApplyRounded(resultBox, 7);
+        ApplyRounded(logBox, 7);
     }
 
     private void ToggleSidebar()
@@ -1364,7 +1364,7 @@ internal sealed partial class MainForm : Form
         };
         button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(57, 139, 231) : Color.FromArgb(48, 70, 101);
         button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(29, 94, 170) : Color.FromArgb(27, 43, 65);
-        ApplyRounded(button, 10);
+        ApplyRounded(button, 7);
         return button;
     }
 
