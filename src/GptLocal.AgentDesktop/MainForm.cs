@@ -399,7 +399,7 @@ internal sealed partial class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = AppBg;
         ForeColor = Color.White;
-        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+        Icon = CreateRoundedIcon(System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application, 7);
         Font = new Font("Segoe UI", 9F);
         KeyPreview = true;
 
@@ -1366,6 +1366,40 @@ internal sealed partial class MainForm : Form
         button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(29, 94, 170) : Color.FromArgb(27, 43, 65);
         ApplyRounded(button, 10);
         return button;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    // Keep the existing GPT artwork, but apply a transparent rounded mask
+    // to the title-bar/taskbar icon at runtime.
+    private static System.Drawing.Icon CreateRoundedIcon(System.Drawing.Icon source, int radius)
+    {
+        const int size = 64;
+        using var sourceBitmap = source.ToBitmap();
+        using var bitmap = new Bitmap(size, size);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(Color.Transparent);
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = new GraphicsPath();
+            int diameter = radius * 2;
+            path.AddArc(0, 0, diameter, diameter, 180, 90);
+            path.AddArc(size - diameter, 0, diameter, diameter, 270, 90);
+            path.AddArc(size - diameter, size - diameter, diameter, diameter, 0, 90);
+            path.AddArc(0, size - diameter, diameter, diameter, 90, 90);
+            path.CloseFigure();
+            graphics.SetClip(path);
+            graphics.DrawImage(sourceBitmap, new Rectangle(0, 0, size, size));
+        }
+
+        IntPtr handle = bitmap.GetHicon();
+        try
+        {
+            using var icon = System.Drawing.Icon.FromHandle(handle);
+            return (System.Drawing.Icon)icon.Clone();
+        }
+        finally { _ = DestroyIcon(handle); }
     }
 
     private static void ApplyRounded(Control control, int radius)
