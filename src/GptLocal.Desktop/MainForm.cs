@@ -305,13 +305,25 @@ public sealed class MainForm : Form
         finally { _ = DestroyIcon(handle); }
     }
 
-    // Match the 18px outer-window radius used by the Agent desktop while
-    // keeping the standard WinForms caption, system menu, and resize behavior.
-    private static void ApplyRounded(Form form, int radius)
+    // Apply a DPI-aware rounded region to the outer form only.
+    // Maximized windows use the full rectangular work area without clipping.
+    private static void ApplyRounded(Form form, int logicalRadius)
     {
         void UpdateRegion()
         {
-            if (form.Width < 2 || form.Height < 2) return;
+            if (!form.IsHandleCreated) return;
+
+            if (form.WindowState == FormWindowState.Maximized ||
+                form.WindowState == FormWindowState.Minimized ||
+                form.Width < 2 || form.Height < 2)
+            {
+                var oldRegion = form.Region;
+                form.Region = null;
+                oldRegion?.Dispose();
+                return;
+            }
+
+            int radius = Math.Max(1, (int)Math.Round(logicalRadius * form.DeviceDpi / 96.0));
             int diameter = Math.Min(radius * 2, Math.Min(form.Width, form.Height));
             using var path = new GraphicsPath();
             path.AddArc(0, 0, diameter, diameter, 180, 90);
@@ -319,13 +331,17 @@ public sealed class MainForm : Form
             path.AddArc(form.Width - diameter, form.Height - diameter, diameter, diameter, 0, 90);
             path.AddArc(0, form.Height - diameter, diameter, diameter, 90, 90);
             path.CloseFigure();
-            var next = new Region(path);
-            var previous = form.Region;
-            form.Region = next;
-            previous?.Dispose();
+
+            var nextRegion = new Region(path);
+            var previousRegion = form.Region;
+            form.Region = nextRegion;
+            previousRegion?.Dispose();
+            nextRegion.Dispose();
         }
 
+        form.HandleCreated += (_, _) => UpdateRegion();
         form.Resize += (_, _) => UpdateRegion();
+        form.DpiChanged += (_, _) => UpdateRegion();
         UpdateRegion();
     }
 
