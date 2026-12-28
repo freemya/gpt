@@ -1447,6 +1447,7 @@ internal sealed partial class MainForm : Form
         }
 
         control.Resize += (_, _) => UpdateRegion();
+        control.HandleCreated += (_, _) => UpdateRegion();
         UpdateRegion();
     }
 }
