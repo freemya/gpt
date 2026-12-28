@@ -307,6 +307,39 @@ public sealed class MainForm : Form
 
     // Match the 18px outer-window radius used by the Agent desktop while
     // keeping the standard WinForms caption, system menu, and resize behavior.
+    // Use the Win32 non-client hit-test contract so Windows performs native resizing.
+    // This only supplies resize hit targets; it does not replace form controls or layout.
+    private const int WmNcHitTest = 0x0084;
+    private const int HtLeft = 10, HtRight = 11, HtTop = 12;
+    private const int HtTopLeft = 13, HtTopRight = 14, HtBottom = 15;
+    private const int HtBottomLeft = 16, HtBottomRight = 17;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmNcHitTest && WindowState == FormWindowState.Normal &&
+            FormBorderStyle == FormBorderStyle.Sizable)
+        {
+            Point p = PointToClient(Cursor.Position);
+            int grip = Math.Max(6, (int)Math.Round(8 * DeviceDpi / 96.0));
+            bool left = p.X >= 0 && p.X < grip;
+            bool right = p.X <= ClientSize.Width && p.X > ClientSize.Width - grip;
+            bool top = p.Y >= 0 && p.Y < grip;
+            bool bottom = p.Y <= ClientSize.Height && p.Y > ClientSize.Height - grip;
+
+            int hit = top && left ? HtTopLeft : top && right ? HtTopRight :
+                      bottom && left ? HtBottomLeft : bottom && right ? HtBottomRight :
+                      left ? HtLeft : right ? HtRight : top ? HtTop : bottom ? HtBottom : 0;
+
+            if (hit != 0)
+            {
+                m.Result = (IntPtr)hit;
+                return;
+            }
+        }
+
+        base.WndProc(ref m);
+    }
+
     private static void ApplyRounded(Form form, int radius)
     {
         void UpdateRegion()
