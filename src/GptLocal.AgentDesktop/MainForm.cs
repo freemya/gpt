@@ -13,6 +13,7 @@ internal sealed partial class MainForm : Form
     private const int DwmCaptionColor = 35;
     private const int DwmTextColor = 36;
     private const int WmNcHitTest = 0x0084;
+    private const int WsThickFrame = 0x00040000;
     private const int WmNcLButtonDown = 0x00A1;
     private const int HtClient = 1;
     private const int HtCaption = 2;
@@ -24,34 +25,60 @@ internal sealed partial class MainForm : Form
     private const int HtBottom = 15;
     private const int HtBottomLeft = 16;
     private const int HtBottomRight = 17;
-    private const int ResizeGrip = 8;
+    private const int ResizeGrip = 12;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams cp = base.CreateParams;
+            // Keep the custom borderless appearance, but add the native sizing style
+            // required by Windows to execute HT* resize hit tests.
+            cp.Style |= WsThickFrame;
+            return cp;
+        }
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WmNcHitTest && WindowState != FormWindowState.Maximized)
+        if (m.Msg == WmNcHitTest && WindowState == FormWindowState.Normal &&
+            GetWindowRect(Handle, out RECT bounds))
         {
-            base.WndProc(ref m);
-            if ((int)m.Result == HtClient)
+            // WM_NCHITTEST coordinates are signed screen coordinates. Use the
+            // actual window rectangle so child controls and Dock=Fill cannot
+            // swallow the resize zone.
+            int x = unchecked((short)((long)m.LParam & 0xFFFF));
+            int y = unchecked((short)(((long)m.LParam >> 16) & 0xFFFF));
+            int grip = Math.Max(ResizeGrip, (int)Math.Round(ResizeGrip * DeviceDpi / 96.0));
+            bool left = x >= bounds.Left && x < bounds.Left + grip;
+            bool right = x < bounds.Right && x >= bounds.Right - grip;
+            bool top = y >= bounds.Top && y < bounds.Top + grip;
+            bool bottom = y < bounds.Bottom && y >= bounds.Bottom - grip;
+
+            if (left || right || top || bottom)
             {
-                int screenX = unchecked((short)((long)m.LParam & 0xFFFF));
-                int screenY = unchecked((short)(((long)m.LParam >> 16) & 0xFFFF));
-                Point p = PointToClient(new Point(screenX, screenY));
-                bool left = p.X <= ResizeGrip;
-                bool right = p.X >= ClientSize.Width - ResizeGrip;
-                bool top = p.Y <= ResizeGrip;
-                bool bottom = p.Y >= ClientSize.Height - ResizeGrip;
-                m.Result = (IntPtr)(top ? (left ? HtTopLeft : right ? HtTopRight : HtTop)
-                    : bottom ? (left ? HtBottomLeft : right ? HtBottomRight : HtBottom)
-                    : left ? HtLeft : right ? HtRight : HtClient);
+                int hit = top
+                    ? (left ? HtTopLeft : right ? HtTopRight : HtTop)
+                    : bottom
+                        ? (left ? HtBottomLeft : right ? HtBottomRight : HtBottom)
+                        : left ? HtLeft : HtRight;
+                m.Result = (IntPtr)hit;
+                return;
             }
-            return;
         }
+
         base.WndProc(ref m);
     }
 
@@ -225,7 +252,8 @@ internal sealed partial class MainForm : Form
         shell.Controls.Add(BuildTopBar(), 0, 0);
         shell.Controls.Add(body, 0, 1);
         Controls.Add(shell);
-        ApplyRounded(this, 18);
+        // Do not clip the form to a rounded Region: that would remove the
+        // corner pixels needed by the native resize hit-test zones.
 
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 258));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
