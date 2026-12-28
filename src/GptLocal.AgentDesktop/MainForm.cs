@@ -26,9 +26,14 @@ internal sealed partial class MainForm : Form
     private const int HtBottomLeft = 16;
     private const int HtBottomRight = 17;
     private const int ResizeGrip = 12;
+    private const int DwmWindowCornerPreference = 33;
+    private const int DwmDoNotRound = 1;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
@@ -50,6 +55,15 @@ internal sealed partial class MainForm : Form
 
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // Explicitly request square outer corners on Windows 11. This affects
+        // only the form frame; rounded buttons and inner cards remain unchanged.
+        int preference = DwmDoNotRound;
+        _ = DwmSetWindowAttribute(Handle, DwmWindowCornerPreference, ref preference, sizeof(int));
+    }
 
     protected override void WndProc(ref Message m)
     {
@@ -155,16 +169,10 @@ internal sealed partial class MainForm : Form
         base.OnPaint(e);
         if (ClientSize.Width > 2 && ClientSize.Height > 2)
         {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var path = new GraphicsPath();
-            int d = 32;
-            path.AddArc(0, 0, d, d, 180, 90);
-            path.AddArc(Width - d - 1, 0, d, d, 270, 90);
-            path.AddArc(Width - d - 1, Height - d - 1, d, d, 0, 90);
-            path.AddArc(0, Height - d - 1, d, d, 90, 90);
-            path.CloseFigure();
+            // Draw a square one-pixel frame. Do not round the outer form;
+            // the native hit-test zones at all four corners stay available.
             using var pen = new Pen(Border, 1);
-            e.Graphics.DrawPath(pen, path);
+            e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
             if (WindowState == FormWindowState.Normal)
                 ControlPaint.DrawSizeGrip(e.Graphics, AppBg, ClientSize.Width - 18, ClientSize.Height - 18, 16, 16);
         }
@@ -276,7 +284,7 @@ internal sealed partial class MainForm : Form
         toggleConsole.Text = "显示控制台";
         toggleSidebar.Text = "显示侧栏";
 
-        // Let Windows render the native title bar and rounded window corners.
+        // Outer form corners are explicitly square; inner cards and buttons keep their own styling.
 
         toggleConsole.Click += (_, _) => ToggleConsole();
         toggleSidebar.Click += (_, _) => ToggleSidebar();
