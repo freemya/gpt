@@ -309,28 +309,6 @@ internal sealed partial class MainForm : Form
             InstallWindowDragHandlers(child);
     }
 
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        if (ClientSize.Width > 2 && ClientSize.Height > 2)
-        {
-            // Draw a rounded one-pixel frame to match the outer window.
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var path = new GraphicsPath();
-            const int radius = 18;
-            int d = radius * 2;
-            path.AddArc(0, 0, d, d, 180, 90);
-            path.AddArc(ClientSize.Width - d - 1, 0, d, d, 270, 90);
-            path.AddArc(ClientSize.Width - d - 1, ClientSize.Height - d - 1, d, d, 0, 90);
-            path.AddArc(0, ClientSize.Height - d - 1, d, d, 90, 90);
-            path.CloseFigure();
-            using var pen = new Pen(AppBg, 1);
-            e.Graphics.DrawPath(pen, path);
-            if (WindowState == FormWindowState.Normal)
-                ControlPaint.DrawSizeGrip(e.Graphics, AppBg, ClientSize.Width - 18, ClientSize.Height - 18, 16, 16);
-        }
-    }
-
     private static readonly Color AppBg = Color.FromArgb(10, 17, 32);
     private static readonly Color PanelBg = Color.FromArgb(22, 34, 54);
     private static readonly Color Raised = Color.FromArgb(35, 54, 81);
@@ -1359,13 +1337,13 @@ internal sealed partial class MainForm : Form
             Text = text, Height = 34, AutoSize = false, FlatStyle = FlatStyle.Flat,
             BackColor = primary ? Color.FromArgb(39, 119, 215) : Color.FromArgb(38, 58, 86),
             ForeColor = Color.FromArgb(247, 250, 255), Font = new Font("Segoe UI", 9, FontStyle.Bold),
-            Padding = new Padding(13, 9, 13, 9),
+            Padding = new Padding(13, 4, 13, 4),
             FlatAppearance = { BorderColor = Border, BorderSize = 0 },
             Cursor = Cursors.Hand
         };
         button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(57, 139, 231) : Color.FromArgb(48, 70, 101);
         button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(29, 94, 170) : Color.FromArgb(27, 43, 65);
-        ApplyRounded(button, 7);
+        ApplyRounded(button, 5);
         return button;
     }
 
@@ -1376,15 +1354,22 @@ internal sealed partial class MainForm : Form
     // to the title-bar/taskbar icon at runtime.
     private static System.Drawing.Icon CreateRoundedIcon(System.Drawing.Icon source, int radius)
     {
-        const int size = 64;
+        // Render the alpha mask at 4x resolution, then let Windows scale the
+        // icon down. This avoids the visibly jagged edge of a 64px clip mask.
+        const int size = 256;
         using var sourceBitmap = source.ToBitmap();
-        using var bitmap = new Bitmap(size, size);
+        using var bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(bitmap))
         {
             graphics.Clear(Color.Transparent);
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.CompositingQuality = CompositingQuality.HighQuality;
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
             using var path = new GraphicsPath();
-            int diameter = radius * 2;
+            int scaledRadius = radius * 4;
+            int diameter = scaledRadius * 2;
             path.AddArc(0, 0, diameter, diameter, 180, 90);
             path.AddArc(size - diameter, 0, diameter, diameter, 270, 90);
             path.AddArc(size - diameter, size - diameter, diameter, diameter, 0, 90);
