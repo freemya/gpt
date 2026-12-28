@@ -115,11 +115,6 @@ internal sealed partial class MainForm : Form
         shell.Controls.Add(body, 0, 1);
         Controls.Add(shell);
 
-        // Clip the complete top-level window, including the title bar, to rounded corners.
-        ApplyRounded(this, 18);
-        // WinForms controls do not inherit the form's ForeColor when they set their own default.
-        ApplyLightText(this);
-
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 238));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 390));
@@ -130,6 +125,11 @@ internal sealed partial class MainForm : Form
         body.Controls.Add(sidebar, 0, 0);
         body.Controls.Add(webCard, 1, 0);
         body.Controls.Add(consolePanel, 2, 0);
+
+        // Clip the complete top-level window, including the title bar, to rounded corners.
+        ApplyRounded(this, 18);
+        // Apply after the full control tree is built so tab pages and nested controls are included.
+        ApplyLightText(this);
 
         toggleConsole.Click += (_, _) => ToggleConsole();
         localAssistant.Click += (_, _) => ToggleConsole();
