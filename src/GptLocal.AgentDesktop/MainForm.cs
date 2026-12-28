@@ -128,7 +128,7 @@ internal sealed partial class MainForm : Form
     private string? lastTaskId;
     private string? lastResultTaskId;
     private readonly Queue<JsonObject> queuedTasks = new();
-    private bool consoleVisible = true;
+    private bool consoleVisible = false;
     private readonly HashSet<string> receivedTaskIds = new(StringComparer.Ordinal);
 
     private const string Observer = @"(()=>{try{if(window.__gptAgentObserver){window.chrome.webview.postMessage({kind:'observer-ready',detail:'already-installed'});return;}window.__gptAgentObserver=true;const seenIds=new Set();let queued=false;let lastCount=-1;let scanCount=0;const report=(kind,extra={})=>{try{window.chrome.webview.postMessage(Object.assign({kind},extra));}catch{}};const scan=()=>{queued=false;scanCount++;const blocks=[...document.querySelectorAll('[data-message-author-role=assistant] pre')];if(blocks.length!==lastCount){lastCount=blocks.length;report('observer-status',{assistantBlocks:blocks.length,scanCount});}for(const pre of blocks){const el=pre.querySelector('code')||pre;const raw=(el.innerText||el.textContent||'').trim();if(!raw)continue;let task;try{task=JSON.parse(raw);}catch{continue;}if(!task||task.protocol!=='gpt-local-agent'||task.version!==1||typeof task.task_id!=='string'||typeof task.type!=='string')continue;const id=task.task_id.trim();if(!id||seenIds.has(id))continue;try{window.chrome.webview.postMessage({kind:'local-agent-task',task});seenIds.add(id);if(seenIds.size>500)seenIds.delete(seenIds.values().next().value);report('observer-captured',{taskId:id,type:task.type});}catch(error){report('observer-error',{message:String(error)});}}};const schedule=()=>{if(queued)return;queued=true;Promise.resolve().then(scan);};const observer=new MutationObserver(schedule);if(!document.documentElement){report('observer-error',{message:'documentElement not available'});return;}observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true});report('observer-ready',{detail:'assistant-only observer installed'});schedule();window.addEventListener('pageshow',schedule);window.addEventListener('focus',schedule); }catch(error){try{window.chrome.webview.postMessage({kind:'observer-error',message:String(error)});}catch{}}})();";
@@ -168,6 +168,11 @@ internal sealed partial class MainForm : Form
         body.Controls.Add(sidebar, 0, 0);
         body.Controls.Add(webCard, 1, 0);
         body.Controls.Add(consolePanel, 2, 0);
+        // Start in focused chat mode; the console remains available from the top-bar toggle.
+        body.ColumnStyles[2].Width = 0;
+        body.ColumnStyles[2].SizeType = SizeType.Absolute;
+        consolePanel.Visible = false;
+        toggleConsole.Text = "显示控制台";
 
         // Let Windows render the native title bar and rounded window corners.
 
