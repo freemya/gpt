@@ -24,7 +24,7 @@ internal sealed partial class MainForm : Form
         try
         {
             int dark = 1;
-            int captionColor = 0x001B130F; // COLORREF for AppBg (RGB 15, 19, 27)
+            int captionColor = 0x0020110A; // COLORREF for AppBg (RGB 10, 17, 32)
             int titleTextColor = 0x00FFFFFF;
             int rounded = DwmCornerRound;
             _ = DwmSetWindowAttribute(Handle, DwmUseImmersiveDarkMode, ref dark, sizeof(int));
@@ -36,12 +36,12 @@ internal sealed partial class MainForm : Form
         catch (EntryPointNotFoundException) { }
     }
 
-    private static readonly Color AppBg = Color.FromArgb(15, 19, 27);
-    private static readonly Color PanelBg = Color.FromArgb(23, 29, 40);
-    private static readonly Color Raised = Color.FromArgb(34, 43, 57);
-    private static readonly Color Border = Color.FromArgb(61, 75, 96);
-    private static readonly Color Muted = Color.FromArgb(174, 186, 204);
-    private static readonly Color Accent = Color.FromArgb(112, 184, 255);
+    private static readonly Color AppBg = Color.FromArgb(10, 17, 32);
+    private static readonly Color PanelBg = Color.FromArgb(22, 34, 54);
+    private static readonly Color Raised = Color.FromArgb(35, 54, 81);
+    private static readonly Color Border = Color.FromArgb(55, 76, 105);
+    private static readonly Color Muted = Color.FromArgb(165, 185, 214);
+    private static readonly Color Accent = Color.FromArgb(105, 174, 255);
 
     private readonly WebView2 web = new() { Dock = DockStyle.Fill };
     private readonly LocalAgentService agent = new();
@@ -78,7 +78,7 @@ internal sealed partial class MainForm : Form
     private readonly Panel consolePanel = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(14), Margin = new Padding(6) };
     private readonly Panel webCard = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(6), Margin = new Padding(6) };
     private readonly TableLayoutPanel shell = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 1, RowCount = 2 };
-    private readonly TableLayoutPanel body = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 3, RowCount = 1, Padding = new Padding(6) };
+    private readonly TableLayoutPanel body = new() { Dock = DockStyle.Fill, BackColor = AppBg, ColumnCount = 3, RowCount = 1, Padding = new Padding(8) };
     private readonly ListBox projectList = new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = PanelBg, ForeColor = Color.Gainsboro, Font = new Font("Segoe UI", 9), IntegralHeight = false };
     private readonly string profile = LocalAgentService.WebViewProfilePath;
 
@@ -96,7 +96,7 @@ internal sealed partial class MainForm : Form
     {
         Text = "GPT Local Agent";
         MinimumSize = new Size(1180, 720);
-        Size = new Size(1740, 1000);
+        Size = new Size(1660, 960);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = AppBg;
         ForeColor = Color.White;
@@ -108,28 +108,25 @@ internal sealed partial class MainForm : Form
         logBox.Text = persistentLog.ReadRecentLines(250);
         AppendLog("程序启动；日志目录：" + persistentLog.DirectoryPath);
 
-        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.Controls.Add(BuildTopBar(), 0, 0);
         shell.Controls.Add(body, 0, 1);
         Controls.Add(shell);
 
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 238));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 258));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 390));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360));
         var sidebar = BuildSidebar();
         sidebar.Margin = new Padding(6);
         webCard.Controls.Add(web);
-        ApplyRounded(webCard, 18);
+        ApplyRounded(webCard, 16);
         body.Controls.Add(sidebar, 0, 0);
         body.Controls.Add(webCard, 1, 0);
         body.Controls.Add(consolePanel, 2, 0);
 
-        // Clip the complete top-level window, including the title bar, to rounded corners.
-        ApplyRounded(this, 18);
-        // Apply after the full control tree is built so tab pages and nested controls are included.
-        ApplyLightText(this);
+        // Let Windows render the native title bar and rounded window corners.
 
         toggleConsole.Click += (_, _) => ToggleConsole();
         localAssistant.Click += (_, _) => ToggleConsole();
@@ -193,14 +190,18 @@ internal sealed partial class MainForm : Form
 
     private Control BuildTopBar()
     {
-        var bar = new Panel { Dock = DockStyle.Fill, BackColor = AppBg, Padding = new Padding(18, 0, 14, 0), Margin = new Padding(8, 7, 8, 4) };
-        ApplyRounded(bar, 20);
+        var bar = new Panel { Dock = DockStyle.Fill, BackColor = AppBg, Padding = new Padding(20, 0, 16, 0), Margin = new Padding(8, 6, 8, 4) };
+        
         var brand = MakeLabel("✦  GPT LOCAL AGENT", Color.White, 11, true);
         brand.Dock = DockStyle.Left;
         brand.Width = 245;
-        var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 470, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 9, 0, 0) };
+        var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 470, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 10, 0, 0) };
         toggleConsole.Width = 142;
         localAssistant.Width = 112;
+        localAssistant.BackColor = Color.FromArgb(126, 82, 224);
+        localAssistant.FlatAppearance.BorderColor = Color.FromArgb(151, 112, 242);
+        localAssistant.FlatAppearance.MouseOverBackColor = Color.FromArgb(143, 99, 239);
+        localAssistant.FlatAppearance.MouseDownBackColor = Color.FromArgb(104, 66, 190);
         right.Controls.Add(toggleConsole);
         right.Controls.Add(localAssistant);
         var live = MakeLabel("●  CHATGPT WEB", Color.FromArgb(116, 205, 157), 9, true);
@@ -218,9 +219,9 @@ internal sealed partial class MainForm : Form
 
     private Control BuildSidebar()
     {
-        var panel = new Panel { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(14) };
-        ApplyRounded(panel, 18);
-        ApplyRounded(projectList, 12);
+        var panel = new Panel { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(17) };
+        ApplyRounded(panel, 16);
+        ApplyRounded(projectList, 9);
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = PanelBg };
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
@@ -252,7 +253,7 @@ internal sealed partial class MainForm : Form
 
     private void BuildConsole()
     {
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 14, BackColor = PanelBg };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 14, BackColor = PanelBg, Padding = new Padding(2) };
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
@@ -318,7 +319,7 @@ internal sealed partial class MainForm : Form
         clickOptionsBar.Controls.Add(clickMode);
         clickOptionsBar.Controls.Add(countLabel);
         clickOptionsBar.Controls.Add(clickCount);
-        ApplyRounded(clickOptionsBar, 10);
+        ApplyRounded(clickOptionsBar, 9);
         ApplyRounded(clickInterval, 8);
         ApplyRounded(clickMode, 8);
         ApplyRounded(clickCount, 8);
@@ -337,23 +338,23 @@ internal sealed partial class MainForm : Form
         openLogs.Dock = DockStyle.Fill;
         grid.Controls.Add(openLogs, 0, 12);
         grid.Controls.Add(MakeLabel("Ctrl + Shift + Space  ·  显示/隐藏控制台", Muted, 8), 0, 13);
-        ApplyRounded(executionBar, 12);
-        var tabs = new TabControl { Dock = DockStyle.Fill };
-        var executionPage = new TabPage("执行") { BackColor = PanelBg, Padding = new Padding(3) };
+        ApplyRounded(executionBar, 9);
+        var tabs = new TabControl { Dock = DockStyle.Fill, BackColor = PanelBg, ForeColor = Color.White };
+        var executionPage = new TabPage("执行") { BackColor = PanelBg, ForeColor = Color.White, Padding = new Padding(5) };
         executionPage.Controls.Add(grid);
         tabs.TabPages.Add(executionPage);
         tabs.TabPages.Add(BuildDiagnosticsPage());
         consolePanel.Controls.Add(tabs);
-        ApplyRounded(consolePanel, 18);
-        ApplyRounded(taskBox, 12);
-        ApplyRounded(resultBox, 12);
-        ApplyRounded(logBox, 12);
+        ApplyRounded(consolePanel, 16);
+        ApplyRounded(taskBox, 9);
+        ApplyRounded(resultBox, 9);
+        ApplyRounded(logBox, 9);
     }
 
     private void ToggleConsole()
     {
         consoleVisible = !consoleVisible;
-        body.ColumnStyles[2].Width = consoleVisible ? 390 : 0;
+        body.ColumnStyles[2].Width = consoleVisible ? 360 : 0;
         body.ColumnStyles[2].SizeType = SizeType.Absolute;
         consolePanel.Visible = consoleVisible;
         toggleConsole.Text = consoleVisible ? "隐藏控制台" : "显示控制台";
@@ -957,14 +958,14 @@ internal sealed partial class MainForm : Form
     {
         Multiline = true, Dock = DockStyle.Fill, ReadOnly = true,
         ScrollBars = ScrollBars.Both, WordWrap = false,
-        BackColor = Color.FromArgb(12, 15, 21), ForeColor = Color.FromArgb(205, 215, 228),
+        BackColor = Color.FromArgb(13, 24, 41), ForeColor = Color.FromArgb(218, 229, 244),
         BorderStyle = BorderStyle.None, Font = new Font("Consolas", 9)
     };
 
     private static void StyleOutput(TextBox box)
     {
-        box.BackColor = Color.FromArgb(12, 15, 21);
-        box.ForeColor = Color.FromArgb(205, 215, 228);
+        box.BackColor = Color.FromArgb(13, 24, 41);
+        box.ForeColor = Color.FromArgb(218, 229, 244);
         box.BorderStyle = BorderStyle.None;
     }
 
@@ -991,35 +992,15 @@ internal sealed partial class MainForm : Form
         var button = new Button
         {
             Text = text, Height = 34, AutoSize = false, FlatStyle = FlatStyle.Flat,
-            BackColor = primary ? Color.FromArgb(56, 104, 166) : Raised,
+            BackColor = primary ? Color.FromArgb(39, 119, 215) : Raised,
             ForeColor = Color.White, Font = new Font("Segoe UI", 9, FontStyle.Bold),
             FlatAppearance = { BorderColor = Border, BorderSize = 1 },
             Cursor = Cursors.Hand
         };
-        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(78, 137, 211) : Color.FromArgb(49, 62, 82);
-        button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(43, 91, 151) : Color.FromArgb(27, 36, 50);
-        ApplyRounded(button, 13);
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(57, 139, 231) : Color.FromArgb(48, 70, 101);
+        button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(29, 94, 170) : Color.FromArgb(27, 43, 65);
+        ApplyRounded(button, 10);
         return button;
-    }
-
-    private static void ApplyLightText(Control parent)
-    {
-        foreach (Control child in parent.Controls)
-        {
-            if (child is not WebView2)
-            {
-                int fore = child.ForeColor.ToArgb();
-                if (child is TabControl or TabPage ||
-                    fore == Color.Black.ToArgb() ||
-                    fore == SystemColors.ControlText.ToArgb())
-                {
-                    child.ForeColor = Color.White;
-                }
-            }
-
-            if (child.HasChildren)
-                ApplyLightText(child);
-        }
     }
 
     private static void ApplyRounded(Control control, int radius)
