@@ -1359,7 +1359,7 @@ internal sealed partial class MainForm : Form
             Text = text, Height = 34, AutoSize = false, FlatStyle = FlatStyle.Flat,
             BackColor = primary ? Color.FromArgb(39, 119, 215) : Color.FromArgb(38, 58, 86),
             ForeColor = Color.FromArgb(247, 250, 255), Font = new Font("Segoe UI", 9, FontStyle.Bold),
-            Padding = new Padding(13, 9),
+            Padding = new Padding(13, 9, 13, 9),
             FlatAppearance = { BorderColor = Border, BorderSize = 0 },
             Cursor = Cursors.Hand
         };
