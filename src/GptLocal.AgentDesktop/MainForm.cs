@@ -72,11 +72,22 @@ internal sealed partial class MainForm : Form
 
         // Hit-test all eight edges/corners so native Windows resize and snap
         // behavior remains available with FormBorderStyle.None.
-        if (m.Msg == WmNcHitTest && WindowState == FormWindowState.Normal &&
-            GetWindowRect(Handle, out RECT bounds))
+        if (m.Msg == WmNcHitTest)
         {
-            int x = unchecked((short)((long)m.LParam & 0xFFFF));
-            int y = unchecked((short)(((long)m.LParam >> 16) & 0xFFFF));
+            // Let WinForms/DefWindowProc perform its normal hit test first.
+            // Then replace client-area hits with native resize hit codes.
+            // This ordering follows established WinForms borderless-resize
+            // implementations and keeps the OS cursor feedback in sync.
+            base.WndProc(ref m);
+
+            if (WindowState != FormWindowState.Normal ||
+                !GetWindowRect(Handle, out RECT bounds))
+                return;
+
+            // WM_NCHITTEST packs signed screen coordinates into two 16-bit values.
+            int packed = unchecked((int)m.LParam.ToInt64());
+            int x = unchecked((short)(packed & 0xFFFF));
+            int y = unchecked((short)((packed >> 16) & 0xFFFF));
             int edgeGrip = Math.Max(8, (int)Math.Round(8 * DeviceDpi / 96.0));
             int cornerGrip = Math.Max(24, (int)Math.Round(24 * DeviceDpi / 96.0));
 
@@ -109,6 +120,7 @@ internal sealed partial class MainForm : Form
                 m.Result = (IntPtr)hit;
                 return;
             }
+            return;
         }
 
         base.WndProc(ref m);
