@@ -10,6 +10,7 @@ namespace GptLocal.AgentDesktop;
 internal sealed partial class MainForm : Form
 {
     private const int DwmUseImmersiveDarkMode = 20;
+    private const int DwmBorderColor = 34;
     private const int DwmCaptionColor = 35;
     private const int DwmTextColor = 36;
     private const int WmNcHitTest = 0x0084;
@@ -63,6 +64,11 @@ internal sealed partial class MainForm : Form
         // ApplyRounded below provides the same appearance on older Windows.
         int preference = DwmRound;
         _ = DwmSetWindowAttribute(Handle, DwmWindowCornerPreference, ref preference, sizeof(int));
+
+        // Match the native DWM resize-frame border to the form background.
+        // COLORREF uses 0x00BBGGRR.
+        int borderColor = AppBg.R | (AppBg.G << 8) | (AppBg.B << 16);
+        _ = DwmSetWindowAttribute(Handle, DwmBorderColor, ref borderColor, sizeof(int));
     }
 
     protected override void WndProc(ref Message m)
@@ -367,24 +373,28 @@ internal sealed partial class MainForm : Form
         brand.Dock = DockStyle.Left;
         brand.Width = 245;
         var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 610, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 10, 0, 0) };
-        var windowButtons = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 126, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 12, 0, 0) };
+        var windowButtons = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 138, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 11, 0, 0) };
         Button MakeWindowButton(string glyph, string hint)
         {
-            var b = new Button { Text = glyph, Width = 36, Height = 30, Margin = new Padding(1, 0, 1, 0), FlatStyle = FlatStyle.Flat, BackColor = AppBg, ForeColor = Color.FromArgb(220, 230, 244), Font = new Font("Segoe UI", 10), Cursor = Cursors.Hand, TabStop = false };
+            var b = new Button { Text = glyph, Width = 40, Height = 32, Margin = new Padding(2, 0, 2, 0), FlatStyle = FlatStyle.Flat, BackColor = AppBg, ForeColor = Color.FromArgb(205, 218, 238), Font = new Font("Segoe MDL2 Assets", 10F), Cursor = Cursors.Hand, TabStop = false, UseVisualStyleBackColor = false };
             b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = Raised;
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(37, 54, 78);
+            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(48, 68, 96);
             b.AccessibleName = hint;
+            b.AccessibleDescription = hint;
             return b;
         }
-        var minimize = MakeWindowButton("—", "最小化");
-        var maximize = MakeWindowButton("□", "最大化");
-        var close = MakeWindowButton("×", "关闭");
-        close.FlatAppearance.MouseOverBackColor = Color.FromArgb(180, 55, 65);
+        var minimize = MakeWindowButton("\\uE921", "最小化");
+        var maximize = MakeWindowButton("\\uE922", "最大化");
+        var close = MakeWindowButton("\\uE8BB", "关闭");
+        close.FlatAppearance.MouseOverBackColor = Color.FromArgb(196, 55, 68);
+        close.FlatAppearance.MouseDownBackColor = Color.FromArgb(155, 38, 50);
         minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
         maximize.Click += (_, _) =>
         {
             WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
-            maximize.Text = WindowState == FormWindowState.Maximized ? "❐" : "□";
+            maximize.Text = WindowState == FormWindowState.Maximized ? "\\uE923" : "\\uE922";
+            maximize.AccessibleName = WindowState == FormWindowState.Maximized ? "还原" : "最大化";
         };
         close.Click += (_, _) => Close();
         windowButtons.Controls.Add(minimize);
