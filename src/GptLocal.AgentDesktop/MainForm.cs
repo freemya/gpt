@@ -8,12 +8,12 @@ namespace GptLocal.AgentDesktop;
 
 internal sealed partial class MainForm : Form
 {
-    private static readonly Color AppBg = Color.FromArgb(13, 16, 22);
-    private static readonly Color PanelBg = Color.FromArgb(20, 24, 32);
-    private static readonly Color Raised = Color.FromArgb(27, 32, 42);
-    private static readonly Color Border = Color.FromArgb(48, 55, 68);
-    private static readonly Color Muted = Color.FromArgb(145, 155, 172);
-    private static readonly Color Accent = Color.FromArgb(105, 170, 255);
+    private static readonly Color AppBg = Color.FromArgb(15, 19, 27);
+    private static readonly Color PanelBg = Color.FromArgb(23, 29, 40);
+    private static readonly Color Raised = Color.FromArgb(34, 43, 57);
+    private static readonly Color Border = Color.FromArgb(61, 75, 96);
+    private static readonly Color Muted = Color.FromArgb(174, 186, 204);
+    private static readonly Color Accent = Color.FromArgb(112, 184, 255);
 
     private readonly WebView2 web = new() { Dock = DockStyle.Fill };
     private readonly LocalAgentService agent = new();
@@ -72,6 +72,7 @@ internal sealed partial class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = AppBg;
         ForeColor = Color.Gainsboro;
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
         Font = new Font("Segoe UI", 9F);
         KeyPreview = true;
 
@@ -160,7 +161,7 @@ internal sealed partial class MainForm : Form
     private Control BuildTopBar()
     {
         var bar = new Panel { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(18, 0, 14, 0), Margin = new Padding(8, 7, 8, 4) };
-        ApplyRounded(bar, 18);
+        ApplyRounded(bar, 20);
         var brand = MakeLabel("✦  GPT LOCAL AGENT", Color.White, 11, true);
         brand.Dock = DockStyle.Left;
         brand.Width = 245;
@@ -250,8 +251,10 @@ internal sealed partial class MainForm : Form
         pauseQueue.Width = 94;
         pauseQueue.Enabled = false;
         emergencyStop.Width = 66;
-        emergencyStop.BackColor = Color.FromArgb(105, 48, 54);
-        emergencyStop.FlatAppearance.BorderColor = Color.FromArgb(142, 67, 74);
+        emergencyStop.BackColor = Color.FromArgb(132, 48, 58);
+        emergencyStop.FlatAppearance.BorderColor = Color.FromArgb(174, 76, 88);
+        emergencyStop.FlatAppearance.MouseOverBackColor = Color.FromArgb(158, 57, 68);
+        emergencyStop.FlatAppearance.MouseDownBackColor = Color.FromArgb(108, 38, 48);
         emergencyStop.Enabled = false;
         executionBar.Controls.Add(autoRunToggle);
         executionBar.Controls.Add(run);
@@ -960,7 +963,9 @@ internal sealed partial class MainForm : Form
             FlatAppearance = { BorderColor = Border, BorderSize = 1 },
             Cursor = Cursors.Hand
         };
-        ApplyRounded(button, 11);
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(78, 137, 211) : Color.FromArgb(49, 62, 82);
+        button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(43, 91, 151) : Color.FromArgb(27, 36, 50);
+        ApplyRounded(button, 13);
         return button;
     }
 
