@@ -292,6 +292,23 @@ internal sealed partial class MainForm : Form
         _ = SendMessage(Handle, WmNcLButtonDown, (IntPtr)HtCaption, IntPtr.Zero);
     }
 
+    // Make every non-button part of the title bar draggable. Buttons keep
+    // their normal click behavior because they are deliberately not hooked.
+    private void InstallWindowDragHandlers(Control control)
+    {
+        if (control is Button)
+            return;
+
+        control.MouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                BeginWindowDrag();
+        };
+
+        foreach (Control child in control.Controls)
+            InstallWindowDragHandlers(child);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
@@ -551,9 +568,7 @@ internal sealed partial class MainForm : Form
         bar.Controls.Add(right);
         bar.Controls.Add(windowButtons);
         bar.Controls.Add(brand);
-        bar.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) BeginWindowDrag(); };
-        brand.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) BeginWindowDrag(); };
-        title.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) BeginWindowDrag(); };
+        InstallWindowDragHandlers(bar);
         return bar;
     }
 
