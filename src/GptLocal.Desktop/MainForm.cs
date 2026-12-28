@@ -31,7 +31,7 @@ public sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(34, 38, 46);
         ForeColor = Color.White;
-        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+        Icon = CreateRoundedIcon(System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application, 7);
 
         try { _apiKey.Text = CredentialStore.Read("GPTLocalDesktop/OpenAI") ?? ""; } catch { }
 
@@ -270,6 +270,39 @@ public sealed class MainForm : Form
             }
             default: return JsonValue.Create("未知工具：" + name)!;
         }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    // Apply the same transparent rounded mask to the shared GPT application icon.
+    private static System.Drawing.Icon CreateRoundedIcon(System.Drawing.Icon source, int radius)
+    {
+        const int size = 64;
+        using var sourceBitmap = source.ToBitmap();
+        using var bitmap = new Bitmap(size, size);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(Color.Transparent);
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = new GraphicsPath();
+            int diameter = radius * 2;
+            path.AddArc(0, 0, diameter, diameter, 180, 90);
+            path.AddArc(size - diameter, 0, diameter, diameter, 270, 90);
+            path.AddArc(size - diameter, size - diameter, diameter, diameter, 0, 90);
+            path.AddArc(0, size - diameter, diameter, diameter, 90, 90);
+            path.CloseFigure();
+            graphics.SetClip(path);
+            graphics.DrawImage(sourceBitmap, new Rectangle(0, 0, size, size));
+        }
+
+        IntPtr handle = bitmap.GetHicon();
+        try
+        {
+            using var icon = System.Drawing.Icon.FromHandle(handle);
+            return (System.Drawing.Icon)icon.Clone();
+        }
+        finally { _ = DestroyIcon(handle); }
     }
 
     // Match the 18px outer-window radius used by the Agent desktop while
