@@ -179,7 +179,7 @@ internal sealed partial class MainForm : Form
             path.AddArc(ClientSize.Width - d - 1, ClientSize.Height - d - 1, d, d, 0, 90);
             path.AddArc(0, ClientSize.Height - d - 1, d, d, 90, 90);
             path.CloseFigure();
-            using var pen = new Pen(Border, 1);
+            using var pen = new Pen(AppBg, 1);
             e.Graphics.DrawPath(pen, path);
             if (WindowState == FormWindowState.Normal)
                 ControlPaint.DrawSizeGrip(e.Graphics, AppBg, ClientSize.Width - 18, ClientSize.Height - 18, 16, 16);
