@@ -9,11 +9,9 @@ namespace GptLocal.AgentDesktop;
 
 internal sealed partial class MainForm : Form
 {
-    private const int DwmUseImmersiveDarkMode = 20;
-    private const int DwmCaptionColor = 35;
-    private const int DwmTextColor = 36;
     private const int WmNcCalcSize = 0x0083;
     private const int WmNcHitTest = 0x0084;
+    private const int WmNcActivate = 0x0086;
     private const int WsThickFrame = 0x00040000;
     private const int WmNcLButtonDown = 0x00A1;
     private const int HtClient = 1;
@@ -27,14 +25,9 @@ internal sealed partial class MainForm : Form
     private const int HtBottomLeft = 16;
     private const int HtBottomRight = 17;
     private const int ResizeGrip = 12;
-    private const int DwmWindowCornerPreference = 33;
-    private const int DwmRound = 2;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
-
-    [DllImport("dwmapi.dll", PreserveSig = true)]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
@@ -57,34 +50,32 @@ internal sealed partial class MainForm : Form
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        // Ask DWM for rounded outer corners where supported (Windows 11).
-        // ApplyRounded below provides the same appearance on older Windows.
-        int preference = DwmRound;
-        _ = DwmSetWindowAttribute(Handle, DwmWindowCornerPreference, ref preference, sizeof(int));
-
-    }
-
     protected override void WndProc(ref Message m)
     {
-        // On Windows 10, WS_THICKFRAME normally reserves a system-drawn
-        // non-client border (the grey strip). Keep the style for native sizing,
-        // but make the client area cover the whole window while not maximized.
-        // WM_NCHITTEST below still supplies all eight native resize hit targets.
-        if (m.Msg == WmNcCalcSize && WindowState == FormWindowState.Normal)
+        // Windows 10 custom-frame pattern: remove the standard non-client frame.
+        // Returning zero for WM_NCCALCSIZE with wParam=TRUE makes the whole
+        // window client area; the resize border is then supplied by WM_NCHITTEST.
+        if (m.Msg == WmNcCalcSize && m.WParam != IntPtr.Zero)
         {
             m.Result = IntPtr.Zero;
             return;
         }
 
+        // Prevent Windows from repainting the non-client frame on activation.
+        // This is the Win32 custom-frame pattern; it avoids the grey frame
+        // returning when the window gains or loses focus.
+        if (m.Msg == WmNcActivate)
+        {
+            m.LParam = new IntPtr(-1);
+            base.WndProc(ref m);
+            return;
+        }
+
+        // Hit-test all eight edges/corners so native Windows resize and snap
+        // behavior remains available with FormBorderStyle.None.
         if (m.Msg == WmNcHitTest && WindowState == FormWindowState.Normal &&
             GetWindowRect(Handle, out RECT bounds))
         {
-            // WM_NCHITTEST coordinates are signed screen coordinates. Use the
-            // actual window rectangle so child controls and Dock=Fill cannot
-            // swallow the resize zone.
             int x = unchecked((short)((long)m.LParam & 0xFFFF));
             int y = unchecked((short)(((long)m.LParam >> 16) & 0xFFFF));
             int grip = Math.Max(ResizeGrip, (int)Math.Round(ResizeGrip * DeviceDpi / 96.0));
