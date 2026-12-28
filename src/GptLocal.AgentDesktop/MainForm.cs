@@ -1338,9 +1338,11 @@ internal sealed partial class MainForm : Form
             BackColor = primary ? Color.FromArgb(39, 119, 215) : Color.FromArgb(38, 58, 86),
             ForeColor = Color.FromArgb(247, 250, 255), Font = new Font("Segoe UI", 9, FontStyle.Bold),
             Padding = new Padding(13, 4, 13, 4),
-            FlatAppearance = { BorderColor = Border, BorderSize = 0 },
+            FlatAppearance = { BorderSize = 0 },
+            UseVisualStyleBackColor = false,
             Cursor = Cursors.Hand
         };
+        button.FlatAppearance.BorderColor = button.BackColor;
         button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(57, 139, 231) : Color.FromArgb(48, 70, 101);
         button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(29, 94, 170) : Color.FromArgb(27, 43, 65);
         ApplyRounded(button, 5);
@@ -1349,6 +1351,12 @@ internal sealed partial class MainForm : Form
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
+
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwcpRound = 2;
 
     // Keep the existing GPT artwork, but apply a transparent rounded mask
     // to the title-bar/taskbar icon at runtime.
@@ -1399,6 +1407,26 @@ internal sealed partial class MainForm : Form
             int effectiveRadius = control is Form form &&
                 form.WindowState == FormWindowState.Maximized ? 0 : radius;
             var previous = control.Region;
+
+            // Prefer the compositor's native, antialiased corner clipping on
+            // Windows 11. Region clipping is only a fallback for older Windows.
+            if (control is Form nativeForm && effectiveRadius > 0 && nativeForm.IsHandleCreated)
+            {
+                int preference = DwmwcpRound;
+                try
+                {
+                    if (DwmSetWindowAttribute(nativeForm.Handle, DwmwaWindowCornerPreference,
+                            ref preference, sizeof(int)) == 0)
+                    {
+                        nativeForm.Region = null;
+                        previous?.Dispose();
+                        return;
+                    }
+                }
+                catch (DllNotFoundException) { }
+                catch (EntryPointNotFoundException) { }
+            }
+
             if (effectiveRadius == 0)
             {
                 control.Region = null;
