@@ -115,6 +115,9 @@ internal sealed partial class MainForm : Form
     private readonly Button choose = MakeButton("选择工作目录");
     private readonly Button sendBack = MakeButton("回传到 ChatGPT");
     private readonly Button toggleConsole = MakeButton("隐藏控制台");
+    private readonly Button toggleSidebar = MakeButton("显示侧栏");
+    private Control? sidebarControl;
+    private bool sidebarVisible = false;
     private readonly Button localAssistant = MakeButton("✦ 本地助手", true);
     private readonly Panel consolePanel = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(14), Margin = new Padding(6) };
     private readonly Panel webCard = new() { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(6), Margin = new Padding(6) };
@@ -165,18 +168,24 @@ internal sealed partial class MainForm : Form
         sidebar.Margin = new Padding(6);
         webCard.Controls.Add(web);
         ApplyRounded(webCard, 16);
+        sidebarControl = sidebar;
         body.Controls.Add(sidebar, 0, 0);
         body.Controls.Add(webCard, 1, 0);
         body.Controls.Add(consolePanel, 2, 0);
-        // Start in focused chat mode; the console remains available from the top-bar toggle.
+        // Start in focused chat mode: both side panels are collapsed and can be reopened from the top bar.
+        body.ColumnStyles[0].Width = 0;
+        body.ColumnStyles[0].SizeType = SizeType.Absolute;
+        sidebar.Visible = false;
         body.ColumnStyles[2].Width = 0;
         body.ColumnStyles[2].SizeType = SizeType.Absolute;
         consolePanel.Visible = false;
         toggleConsole.Text = "显示控制台";
+        toggleSidebar.Text = "显示侧栏";
 
         // Let Windows render the native title bar and rounded window corners.
 
         toggleConsole.Click += (_, _) => ToggleConsole();
+        toggleSidebar.Click += (_, _) => ToggleSidebar();
         localAssistant.Click += (_, _) => ToggleConsole();
         copy.Click += (_, _) =>
         {
@@ -232,6 +241,7 @@ internal sealed partial class MainForm : Form
         KeyDown += (_, e) =>
         {
             if (e.Control && e.Shift && e.KeyCode == Keys.Space) { ToggleConsole(); e.Handled = true; }
+            if (e.Control && e.Shift && e.KeyCode == Keys.B) { ToggleSidebar(); e.Handled = true; }
         };
         Shown += async (_, _) => await InitWeb();
     }
@@ -243,7 +253,7 @@ internal sealed partial class MainForm : Form
         var brand = MakeLabel("✦  GPT LOCAL AGENT", Color.White, 11, true);
         brand.Dock = DockStyle.Left;
         brand.Width = 245;
-        var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 470, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 10, 0, 0) };
+        var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 610, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 10, 0, 0) };
         var windowButtons = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 126, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 12, 0, 0) };
         Button MakeWindowButton(string glyph, string hint)
         {
@@ -268,12 +278,14 @@ internal sealed partial class MainForm : Form
         windowButtons.Controls.Add(maximize);
         windowButtons.Controls.Add(close);
         toggleConsole.Width = 142;
+        toggleSidebar.Width = 120;
         localAssistant.Width = 112;
         localAssistant.BackColor = Color.FromArgb(126, 82, 224);
         localAssistant.FlatAppearance.BorderColor = Color.FromArgb(151, 112, 242);
         localAssistant.FlatAppearance.MouseOverBackColor = Color.FromArgb(143, 99, 239);
         localAssistant.FlatAppearance.MouseDownBackColor = Color.FromArgb(104, 66, 190);
         right.Controls.Add(toggleConsole);
+        right.Controls.Add(toggleSidebar);
         right.Controls.Add(localAssistant);
         var live = MakeLabel("●  CHATGPT WEB", Color.FromArgb(116, 205, 157), 9, true);
         live.TextAlign = ContentAlignment.MiddleRight;
@@ -424,6 +436,16 @@ internal sealed partial class MainForm : Form
         ApplyRounded(taskBox, 9);
         ApplyRounded(resultBox, 9);
         ApplyRounded(logBox, 9);
+    }
+
+    private void ToggleSidebar()
+    {
+        sidebarVisible = !sidebarVisible;
+        body.ColumnStyles[0].Width = sidebarVisible ? 258 : 0;
+        body.ColumnStyles[0].SizeType = SizeType.Absolute;
+        if (sidebarControl is not null) sidebarControl.Visible = sidebarVisible;
+        toggleSidebar.Text = sidebarVisible ? "隐藏侧栏" : "显示侧栏";
+        SetStatus(sidebarVisible ? "工作区侧栏已展开" : "已切换到专注聊天模式");
     }
 
     private void ToggleConsole()
