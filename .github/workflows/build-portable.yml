@@ -5,7 +5,6 @@ on:
     branches:
       - portable-desktop
       - online-desktop-rebuild
-      - chatgpt-local-agent-preview
     tags:
       - "v*"
   workflow_dispatch:
