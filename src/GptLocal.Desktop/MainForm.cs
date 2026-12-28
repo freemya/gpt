@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Drawing.Drawing2D;
 
 namespace GptLocal.Desktop;
 
@@ -30,6 +31,7 @@ public sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(34, 38, 46);
         ForeColor = Color.White;
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
 
         try { _apiKey.Text = CredentialStore.Read("GPTLocalDesktop/OpenAI") ?? ""; } catch { }
 
@@ -64,6 +66,7 @@ public sealed class MainForm : Form
         Controls.Add(_chat);
         Controls.Add(bottom);
         Controls.Add(top);
+        ApplyRounded(this, 18);
 
         _provider.SelectedIndexChanged += (_, _) => UpdateProviderUi();
         UpdateProviderUi();
@@ -267,6 +270,30 @@ public sealed class MainForm : Form
             }
             default: return JsonValue.Create("未知工具：" + name)!;
         }
+    }
+
+    // Match the 18px outer-window radius used by the Agent desktop while
+    // keeping the standard WinForms caption, system menu, and resize behavior.
+    private static void ApplyRounded(Form form, int radius)
+    {
+        void UpdateRegion()
+        {
+            if (form.Width < 2 || form.Height < 2) return;
+            int diameter = Math.Min(radius * 2, Math.Min(form.Width, form.Height));
+            using var path = new GraphicsPath();
+            path.AddArc(0, 0, diameter, diameter, 180, 90);
+            path.AddArc(form.Width - diameter, 0, diameter, diameter, 270, 90);
+            path.AddArc(form.Width - diameter, form.Height - diameter, diameter, diameter, 0, 90);
+            path.AddArc(0, form.Height - diameter, diameter, diameter, 90, 90);
+            path.CloseFigure();
+            var next = new Region(path);
+            var previous = form.Region;
+            form.Region = next;
+            previous?.Dispose();
+        }
+
+        form.Resize += (_, _) => UpdateRegion();
+        UpdateRegion();
     }
 
     private bool Confirm(string message) =>
