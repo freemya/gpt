@@ -34,6 +34,104 @@ internal sealed partial class MainForm : Form
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
 
+    private readonly Dictionary<Control, ResizeHitTestForwarder> resizeHitTestForwarders = new();
+    private readonly HashSet<Control> resizeHookedContainers = new();
+
+    // Child HWNDs receive WM_NCHITTEST directly; input messages do not bubble
+    // to the parent form. Return HTTRANSPARENT in the resize bands so Windows
+    // asks the top-level form to perform the actual resize hit test.
+    private void InstallResizeHitTestForwarders(Control container)
+    {
+        if (resizeHookedContainers.Add(container))
+            container.ControlAdded += (_, e) => InstallResizeHitTestForwarders(e.Control);
+
+        foreach (Control child in container.Controls)
+        {
+            if (!resizeHitTestForwarders.ContainsKey(child))
+            {
+                var forwarder = new ResizeHitTestForwarder(this);
+                resizeHitTestForwarders.Add(child, forwarder);
+                forwarder.Attach(child);
+            }
+
+            InstallResizeHitTestForwarders(child);
+        }
+    }
+
+    private bool IsResizeHitTestPoint(IntPtr lParam)
+    {
+        if (WindowState != FormWindowState.Normal ||
+            !GetWindowRect(Handle, out RECT bounds))
+            return false;
+
+        long packed = lParam.ToInt64();
+        int x = unchecked((short)(packed & 0xFFFF));
+        int y = unchecked((short)((packed >> 16) & 0xFFFF));
+        int edgeGrip = Math.Max(8, (int)Math.Round(8 * DeviceDpi / 96.0));
+        int cornerGrip = Math.Max(24, (int)Math.Round(24 * DeviceDpi / 96.0));
+
+        bool left = x >= bounds.Left && x < bounds.Left + cornerGrip;
+        bool right = x < bounds.Right && x >= bounds.Right - cornerGrip;
+        bool top = y >= bounds.Top && y < bounds.Top + cornerGrip;
+        bool bottom = y < bounds.Bottom && y >= bounds.Bottom - cornerGrip;
+        if ((left || right) && (top || bottom))
+            return true;
+
+        return (x >= bounds.Left && x < bounds.Left + edgeGrip) ||
+               (x < bounds.Right && x >= bounds.Right - edgeGrip) ||
+               (y >= bounds.Top && y < bounds.Top + edgeGrip) ||
+               (y < bounds.Bottom && y >= bounds.Bottom - edgeGrip);
+    }
+
+    private sealed class ResizeHitTestForwarder : NativeWindow
+    {
+        private readonly MainForm owner;
+
+        public ResizeHitTestForwarder(MainForm owner) => this.owner = owner;
+
+        public void Attach(Control control)
+        {
+            control.HandleCreated += OnHandleCreated;
+            control.HandleDestroyed += OnHandleDestroyed;
+            control.Disposed += OnDisposed;
+            if (control.IsHandleCreated)
+                AssignHandle(control.Handle);
+        }
+
+        private void OnHandleCreated(object? sender, EventArgs e)
+        {
+            if (sender is Control control)
+            {
+                if (Handle != IntPtr.Zero)
+                    ReleaseHandle();
+                AssignHandle(control.Handle);
+            }
+        }
+
+        private void OnHandleDestroyed(object? sender, EventArgs e)
+        {
+            if (Handle != IntPtr.Zero)
+                ReleaseHandle();
+        }
+
+        private void OnDisposed(object? sender, EventArgs e)
+        {
+            if (Handle != IntPtr.Zero)
+                ReleaseHandle();
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WmNcHitTest && owner.IsResizeHitTestPoint(m.LParam))
+            {
+                m.Result = new IntPtr(-1); // HTTRANSPARENT: continue hit testing at the parent.
+                return;
+            }
+
+            base.WndProc(ref m);
+        }
+    }
+
     protected override CreateParams CreateParams
     {
         get
@@ -298,6 +396,7 @@ internal sealed partial class MainForm : Form
         shell.Controls.Add(BuildTopBar(), 0, 0);
         shell.Controls.Add(body, 0, 1);
         Controls.Add(shell);
+        InstallResizeHitTestForwarders(this);
         // Do not clip the form to a rounded Region: that would remove the
         // corner pixels needed by the native resize hit-test zones.
 
