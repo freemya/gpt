@@ -5,6 +5,7 @@ on:
     branches: [chatgpt-local-agent-preview]
     paths:
       - 'src/GptLocal.AgentDesktop/**'
+      - 'src/GptLocal.Desktop/**'
       - '.github/workflows/build-agent-desktop.yml'
       - 'src/GptLocal.Desktop/app.manifest'
 permissions:
@@ -24,5 +25,14 @@ jobs:
         with:
           name: GPT-Local-Agent-Preview-Small-win-x64
           path: publish-small/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish GPT Desktop
+        run: dotnet publish src/GptLocal.Desktop/GptLocal.Desktop.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o publish-desktop
+      - name: Upload GPT Desktop build
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Desktop-win-x64
+          path: publish-desktop/
           if-no-files-found: error
           retention-days: 30
