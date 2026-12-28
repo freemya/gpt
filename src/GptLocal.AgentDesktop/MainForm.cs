@@ -115,6 +115,11 @@ internal sealed partial class MainForm : Form
         shell.Controls.Add(body, 0, 1);
         Controls.Add(shell);
 
+        // Clip the complete top-level window, including the title bar, to rounded corners.
+        ApplyRounded(this, 18);
+        // WinForms controls do not inherit the form's ForeColor when they set their own default.
+        ApplyLightText(this);
+
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 238));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 390));
@@ -995,6 +1000,26 @@ internal sealed partial class MainForm : Form
         button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(43, 91, 151) : Color.FromArgb(27, 36, 50);
         ApplyRounded(button, 13);
         return button;
+    }
+
+    private static void ApplyLightText(Control parent)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            if (child is not WebView2)
+            {
+                int fore = child.ForeColor.ToArgb();
+                if (child is TabControl or TabPage ||
+                    fore == Color.Black.ToArgb() ||
+                    fore == SystemColors.ControlText.ToArgb())
+                {
+                    child.ForeColor = Color.White;
+                }
+            }
+
+            if (child.HasChildren)
+                ApplyLightText(child);
+        }
     }
 
     private static void ApplyRounded(Control control, int radius)
