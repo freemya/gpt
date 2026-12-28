@@ -12,28 +12,69 @@ internal sealed partial class MainForm : Form
     private const int DwmUseImmersiveDarkMode = 20;
     private const int DwmCaptionColor = 35;
     private const int DwmTextColor = 36;
-    private const int DwmWindowCornerPreference = 33;
-    private const int DwmCornerRound = 2;
+    private const int WmNcHitTest = 0x0084;
+    private const int WmNcLButtonDown = 0x00A1;
+    private const int HtClient = 1;
+    private const int HtCaption = 2;
+    private const int HtLeft = 10;
+    private const int HtRight = 11;
+    private const int HtTop = 12;
+    private const int HtTopLeft = 13;
+    private const int HtTopRight = 14;
+    private const int HtBottom = 15;
+    private const int HtBottomLeft = 16;
+    private const int HtBottomRight = 17;
+    private const int ResizeGrip = 8;
 
-    [DllImport("dwmapi.dll", PreserveSig = true)]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
 
-    protected override void OnHandleCreated(EventArgs e)
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    protected override void WndProc(ref Message m)
     {
-        base.OnHandleCreated(e);
-        try
+        if (m.Msg == WmNcHitTest && WindowState != FormWindowState.Maximized)
         {
-            int dark = 1;
-            int captionColor = 0x0020110A; // COLORREF for AppBg (RGB 10, 17, 32)
-            int titleTextColor = 0x00FFFFFF;
-            int rounded = DwmCornerRound;
-            _ = DwmSetWindowAttribute(Handle, DwmUseImmersiveDarkMode, ref dark, sizeof(int));
-            _ = DwmSetWindowAttribute(Handle, DwmCaptionColor, ref captionColor, sizeof(int));
-            _ = DwmSetWindowAttribute(Handle, DwmTextColor, ref titleTextColor, sizeof(int));
-            _ = DwmSetWindowAttribute(Handle, DwmWindowCornerPreference, ref rounded, sizeof(int));
+            base.WndProc(ref m);
+            if ((int)m.Result == HtClient)
+            {
+                Point p = PointToClient(new Point((int)(long)m.LParam & 0xFFFF, (int)((long)m.LParam >> 16) & 0xFFFF));
+                bool left = p.X <= ResizeGrip;
+                bool right = p.X >= ClientSize.Width - ResizeGrip;
+                bool top = p.Y <= ResizeGrip;
+                bool bottom = p.Y >= ClientSize.Height - ResizeGrip;
+                m.Result = (IntPtr)(top ? (left ? HtTopLeft : right ? HtTopRight : HtTop)
+                    : bottom ? (left ? HtBottomLeft : right ? HtBottomRight : HtBottom)
+                    : left ? HtLeft : right ? HtRight : HtClient);
+            }
+            return;
         }
-        catch (DllNotFoundException) { }
-        catch (EntryPointNotFoundException) { }
+        base.WndProc(ref m);
+    }
+
+    private void BeginWindowDrag()
+    {
+        ReleaseCapture();
+        _ = SendMessage(Handle, WmNcLButtonDown, (IntPtr)HtCaption, IntPtr.Zero);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (ClientSize.Width > 2 && ClientSize.Height > 2)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = new GraphicsPath();
+            int d = 32;
+            path.AddArc(0, 0, d, d, 180, 90);
+            path.AddArc(Width - d - 1, 0, d, d, 270, 90);
+            path.AddArc(Width - d - 1, Height - d - 1, d, d, 0, 90);
+            path.AddArc(0, Height - d - 1, d, d, 90, 90);
+            path.CloseFigure();
+            using var pen = new Pen(Border, 1);
+            e.Graphics.DrawPath(pen, path);
+        }
     }
 
     private static readonly Color AppBg = Color.FromArgb(10, 17, 32);
@@ -95,6 +136,7 @@ internal sealed partial class MainForm : Form
     public MainForm()
     {
         Text = "GPT Local Agent";
+        FormBorderStyle = FormBorderStyle.None;
         MinimumSize = new Size(1180, 720);
         Size = new Size(1660, 960);
         StartPosition = FormStartPosition.CenterScreen;
@@ -114,6 +156,7 @@ internal sealed partial class MainForm : Form
         shell.Controls.Add(BuildTopBar(), 0, 0);
         shell.Controls.Add(body, 0, 1);
         Controls.Add(shell);
+        ApplyRounded(this, 18);
 
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 258));
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -196,6 +239,29 @@ internal sealed partial class MainForm : Form
         brand.Dock = DockStyle.Left;
         brand.Width = 245;
         var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 470, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 10, 0, 0) };
+        var windowButtons = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 126, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 12, 0, 0) };
+        Button MakeWindowButton(string glyph, string hint)
+        {
+            var b = new Button { Text = glyph, Width = 36, Height = 30, Margin = new Padding(1, 0, 1, 0), FlatStyle = FlatStyle.Flat, BackColor = AppBg, ForeColor = Color.FromArgb(220, 230, 244), Font = new Font("Segoe UI", 10), Cursor = Cursors.Hand, TabStop = false };
+            b.FlatAppearance.BorderSize = 0;
+            b.FlatAppearance.MouseOverBackColor = Raised;
+            b.AccessibleName = hint;
+            return b;
+        }
+        var minimize = MakeWindowButton("—", "最小化");
+        var maximize = MakeWindowButton("□", "最大化");
+        var close = MakeWindowButton("×", "关闭");
+        close.FlatAppearance.MouseOverBackColor = Color.FromArgb(180, 55, 65);
+        minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        maximize.Click += (_, _) =>
+        {
+            WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+            maximize.Text = WindowState == FormWindowState.Maximized ? "❐" : "□";
+        };
+        close.Click += (_, _) => Close();
+        windowButtons.Controls.Add(minimize);
+        windowButtons.Controls.Add(maximize);
+        windowButtons.Controls.Add(close);
         toggleConsole.Width = 142;
         localAssistant.Width = 112;
         localAssistant.BackColor = Color.FromArgb(126, 82, 224);
@@ -213,7 +279,11 @@ internal sealed partial class MainForm : Form
         title.TextAlign = ContentAlignment.MiddleLeft;
         bar.Controls.Add(title);
         bar.Controls.Add(right);
+        bar.Controls.Add(windowButtons);
         bar.Controls.Add(brand);
+        bar.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) BeginWindowDrag(); };
+        brand.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) BeginWindowDrag(); };
+        title.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) BeginWindowDrag(); };
         return bar;
     }
 
