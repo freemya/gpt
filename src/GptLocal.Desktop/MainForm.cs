@@ -336,7 +336,6 @@ public sealed class MainForm : Form
             var previousRegion = form.Region;
             form.Region = nextRegion;
             previousRegion?.Dispose();
-            nextRegion.Dispose();
         }
 
         form.HandleCreated += (_, _) => UpdateRegion();
