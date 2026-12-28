@@ -1396,23 +1396,25 @@ internal sealed partial class MainForm : Form
         finally { _ = DestroyIcon(handle); }
     }
 
+    private const int DwmwcpDoNotRound = 1;
+
     private static void ApplyRounded(Control control, int radius)
     {
         void UpdateRegion()
         {
             if (control.Width < 2 || control.Height < 2) return;
 
-            // Match shellCMD: keep a 14px outer radius in normal state, but
-            // remove clipping when maximized so the window fills the screen.
-            int effectiveRadius = control is Form form &&
-                form.WindowState == FormWindowState.Maximized ? 0 : radius;
+            bool maximized = control is Form form &&
+                form.WindowState == FormWindowState.Maximized;
+            int effectiveRadius = maximized ? 0 : radius;
             var previous = control.Region;
 
-            // Prefer the compositor's native, antialiased corner clipping on
-            // Windows 11. Region clipping is only a fallback for older Windows.
-            if (control is Form nativeForm && effectiveRadius > 0 && nativeForm.IsHandleCreated)
+            // Use DWM's compositor-rounded corners for the top-level window.
+            // Explicitly switch to square corners when maximized; this avoids
+            // carrying the normal-window corner preference across state changes.
+            if (control is Form nativeForm && nativeForm.IsHandleCreated)
             {
-                int preference = DwmwcpRound;
+                int preference = maximized ? DwmwcpDoNotRound : DwmwcpRound;
                 try
                 {
                     if (DwmSetWindowAttribute(nativeForm.Handle, DwmwaWindowCornerPreference,
@@ -1427,6 +1429,8 @@ internal sealed partial class MainForm : Form
                 catch (EntryPointNotFoundException) { }
             }
 
+            // Older Windows versions do not expose DWM corner preferences.
+            // Retain the existing rounded Region fallback only in normal state.
             if (effectiveRadius == 0)
             {
                 control.Region = null;
@@ -1446,6 +1450,7 @@ internal sealed partial class MainForm : Form
             previous?.Dispose();
         }
 
+        // Keep one update path for size/state changes and handle recreation.
         control.Resize += (_, _) => UpdateRegion();
         control.HandleCreated += (_, _) => UpdateRegion();
         UpdateRegion();
