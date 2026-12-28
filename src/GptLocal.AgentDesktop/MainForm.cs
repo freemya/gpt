@@ -78,19 +78,35 @@ internal sealed partial class MainForm : Form
         {
             int x = unchecked((short)((long)m.LParam & 0xFFFF));
             int y = unchecked((short)(((long)m.LParam >> 16) & 0xFFFF));
-            int grip = Math.Max(ResizeGrip, (int)Math.Round(ResizeGrip * DeviceDpi / 96.0));
-            bool left = x >= bounds.Left && x < bounds.Left + grip;
-            bool right = x < bounds.Right && x >= bounds.Right - grip;
-            bool top = y >= bounds.Top && y < bounds.Top + grip;
-            bool bottom = y < bounds.Bottom && y >= bounds.Bottom - grip;
+            int edgeGrip = Math.Max(8, (int)Math.Round(8 * DeviceDpi / 96.0));
+            int cornerGrip = Math.Max(24, (int)Math.Round(24 * DeviceDpi / 96.0));
 
+            // Rounded Form.Region clips the extreme corner pixels. Use a wider
+            // corner hit-test square so the remaining visible part of each
+            // rounded arc still returns a diagonal native resize code.
+            bool cornerLeft = x >= bounds.Left && x < bounds.Left + cornerGrip;
+            bool cornerRight = x < bounds.Right && x >= bounds.Right - cornerGrip;
+            bool cornerTop = y >= bounds.Top && y < bounds.Top + cornerGrip;
+            bool cornerBottom = y < bounds.Bottom && y >= bounds.Bottom - cornerGrip;
+
+            int cornerHit = cornerTop
+                ? (cornerLeft ? HtTopLeft : cornerRight ? HtTopRight : HtClient)
+                : cornerBottom
+                    ? (cornerLeft ? HtBottomLeft : cornerRight ? HtBottomRight : HtClient)
+                    : HtClient;
+            if (cornerHit != HtClient)
+            {
+                m.Result = (IntPtr)cornerHit;
+                return;
+            }
+
+            bool left = x >= bounds.Left && x < bounds.Left + edgeGrip;
+            bool right = x < bounds.Right && x >= bounds.Right - edgeGrip;
+            bool top = y >= bounds.Top && y < bounds.Top + edgeGrip;
+            bool bottom = y < bounds.Bottom && y >= bounds.Bottom - edgeGrip;
             if (left || right || top || bottom)
             {
-                int hit = top
-                    ? (left ? HtTopLeft : right ? HtTopRight : HtTop)
-                    : bottom
-                        ? (left ? HtBottomLeft : right ? HtBottomRight : HtBottom)
-                        : left ? HtLeft : HtRight;
+                int hit = top ? HtTop : bottom ? HtBottom : left ? HtLeft : HtRight;
                 m.Result = (IntPtr)hit;
                 return;
             }
