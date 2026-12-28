@@ -39,7 +39,9 @@ internal sealed partial class MainForm : Form
             base.WndProc(ref m);
             if ((int)m.Result == HtClient)
             {
-                Point p = PointToClient(new Point((int)(long)m.LParam & 0xFFFF, (int)((long)m.LParam >> 16) & 0xFFFF));
+                int screenX = unchecked((short)((long)m.LParam & 0xFFFF));
+                int screenY = unchecked((short)(((long)m.LParam >> 16) & 0xFFFF));
+                Point p = PointToClient(new Point(screenX, screenY));
                 bool left = p.X <= ResizeGrip;
                 bool right = p.X >= ClientSize.Width - ResizeGrip;
                 bool top = p.Y <= ResizeGrip;
@@ -51,6 +53,69 @@ internal sealed partial class MainForm : Form
             return;
         }
         base.WndProc(ref m);
+    }
+
+    private sealed record WindowSizeSettings(int Width, int Height);
+
+    private static string WindowSizeSettingsPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GPTLocalAgent", "window-size.json");
+
+    private Size LoadWindowSize()
+    {
+        try
+        {
+            string path = WindowSizeSettingsPath;
+            if (!File.Exists(path)) return new Size(1660, 960);
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("窗口尺寸设置文件是符号链接或重解析点，已拒绝读取。");
+
+            var saved = JsonSerializer.Deserialize<WindowSizeSettings>(File.ReadAllText(path));
+            if (saved is null || saved.Width < MinimumSize.Width || saved.Height < MinimumSize.Height ||
+                saved.Width > 10000 || saved.Height > 10000)
+                return new Size(1660, 960);
+
+            return new Size(saved.Width, saved.Height);
+        }
+        catch (FileNotFoundException) { return new Size(1660, 960); }
+        catch (DirectoryNotFoundException) { return new Size(1660, 960); }
+        catch (Exception ex)
+        {
+            AppendLog("读取窗口尺寸设置失败，使用默认尺寸：" + ex.Message);
+            return new Size(1660, 960);
+        }
+    }
+
+    private void SaveWindowSize()
+    {
+        if (WindowState != FormWindowState.Normal || IsDisposed) return;
+
+        string path = WindowSizeSettingsPath;
+        string? temporary = null;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("窗口尺寸设置文件是符号链接或重解析点，已拒绝覆盖。");
+
+            var settings = new WindowSizeSettings(Width, Height);
+            temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+            File.WriteAllText(temporary, JsonSerializer.Serialize(settings));
+            if (File.Exists(path)) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+            temporary = null;
+        }
+        catch (Exception ex)
+        {
+            AppendLog("保存窗口尺寸设置失败：" + ex.Message);
+        }
+        finally
+        {
+            if (temporary is not null && File.Exists(temporary))
+            {
+                try { File.Delete(temporary); } catch { }
+            }
+        }
     }
 
     private void BeginWindowDrag()
@@ -74,6 +139,8 @@ internal sealed partial class MainForm : Form
             path.CloseFigure();
             using var pen = new Pen(Border, 1);
             e.Graphics.DrawPath(pen, path);
+            if (WindowState == FormWindowState.Normal)
+                ControlPaint.DrawSizeGrip(e.Graphics, AppBg, ClientSize.Width - 18, ClientSize.Height - 18, 16, 16);
         }
     }
 
@@ -141,7 +208,7 @@ internal sealed partial class MainForm : Form
         Text = "GPT Local Agent";
         FormBorderStyle = FormBorderStyle.None;
         MinimumSize = new Size(1180, 720);
-        Size = new Size(1660, 960);
+        Size = LoadWindowSize();
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = AppBg;
         ForeColor = Color.White;
@@ -222,8 +289,10 @@ internal sealed partial class MainForm : Form
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = persistentLog.DirectoryPath, UseShellExecute = true }); }
             catch (Exception ex) { SetStatus("无法打开日志目录：" + ex.Message); }
         };
+        ResizeEnd += (_, _) => SaveWindowSize();
         FormClosing += (_, e) =>
         {
+            SaveWindowSize();
             closingRequested = true;
             SetQueuePaused(true);
             if (activeExecutionTask is { IsCompleted: false })
