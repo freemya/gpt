@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -8,6 +9,33 @@ namespace GptLocal.AgentDesktop;
 
 internal sealed partial class MainForm : Form
 {
+    private const int DwmUseImmersiveDarkMode = 20;
+    private const int DwmCaptionColor = 35;
+    private const int DwmTextColor = 36;
+    private const int DwmWindowCornerPreference = 33;
+    private const int DwmCornerRound = 2;
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        try
+        {
+            int dark = 1;
+            int captionColor = 0x001B130F; // COLORREF for AppBg (RGB 15, 19, 27)
+            int titleTextColor = 0x00FFFFFF;
+            int rounded = DwmCornerRound;
+            _ = DwmSetWindowAttribute(Handle, DwmUseImmersiveDarkMode, ref dark, sizeof(int));
+            _ = DwmSetWindowAttribute(Handle, DwmCaptionColor, ref captionColor, sizeof(int));
+            _ = DwmSetWindowAttribute(Handle, DwmTextColor, ref titleTextColor, sizeof(int));
+            _ = DwmSetWindowAttribute(Handle, DwmWindowCornerPreference, ref rounded, sizeof(int));
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+    }
+
     private static readonly Color AppBg = Color.FromArgb(15, 19, 27);
     private static readonly Color PanelBg = Color.FromArgb(23, 29, 40);
     private static readonly Color Raised = Color.FromArgb(34, 43, 57);
@@ -71,7 +99,7 @@ internal sealed partial class MainForm : Form
         Size = new Size(1740, 1000);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = AppBg;
-        ForeColor = Color.Gainsboro;
+        ForeColor = Color.White;
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
         Font = new Font("Segoe UI", 9F);
         KeyPreview = true;
@@ -160,12 +188,12 @@ internal sealed partial class MainForm : Form
 
     private Control BuildTopBar()
     {
-        var bar = new Panel { Dock = DockStyle.Fill, BackColor = PanelBg, Padding = new Padding(18, 0, 14, 0), Margin = new Padding(8, 7, 8, 4) };
+        var bar = new Panel { Dock = DockStyle.Fill, BackColor = AppBg, Padding = new Padding(18, 0, 14, 0), Margin = new Padding(8, 7, 8, 4) };
         ApplyRounded(bar, 20);
         var brand = MakeLabel("✦  GPT LOCAL AGENT", Color.White, 11, true);
         brand.Dock = DockStyle.Left;
         brand.Width = 245;
-        var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 470, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = PanelBg, Padding = new Padding(0, 9, 0, 0) };
+        var right = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 470, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = AppBg, Padding = new Padding(0, 9, 0, 0) };
         toggleConsole.Width = 142;
         localAssistant.Width = 112;
         right.Controls.Add(toggleConsole);
